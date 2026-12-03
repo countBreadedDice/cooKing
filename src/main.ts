@@ -21,6 +21,8 @@ import {
   loadCatalog,
   loadRules,
   COURSES,
+  AI_STYLES,
+  type AIStyle,
   type GameState,
   type Course,
 } from "./engine";
@@ -57,6 +59,9 @@ let lastHandRects: { instId: string; x: number; y: number; w: number; h: number 
 // which seats are driven by the heuristic AI (true = CPU chef). Default all human
 // (classic hotseat); tap a seat on the start screen to make it a CPU chef.
 let playerAI: boolean[] = [false, false, false, false, false, false, false, false];
+// Per-seat CPU play-style (only used when the matching seat is a CPU). New CPU
+// seats auto-cycle through the styles so a multi-CPU table shows variety by default.
+let playerStyles: AIStyle[] = ["balanced", "aggressive", "conservative", "greedy", "random", "balanced", "aggressive", "conservative"];
 // Optional per-seat custom names. null = use the default ("Player N" / "CPU N"),
 // numbered within their type so seats read Player 1, Player 2, CPU 1, CPU 2, …
 let playerNames: (string | null)[] = [null, null, null, null, null, null, null, null];
@@ -72,6 +77,19 @@ function seatDefaultName(i: number): string {
 function seatName(i: number): string {
   const n = playerNames[i];
   return n && n.trim() ? n.trim() : seatDefaultName(i);
+}
+
+// Advance seat i's CPU style to the next one in the roster (wraps around).
+function cycleStyle(i: number) {
+  const idx = AI_STYLES.indexOf(playerStyles[i]);
+  playerStyles[i] = AI_STYLES[(idx + 1) % AI_STYLES.length];
+}
+
+// When a seat becomes a CPU, give it a style spread across the existing CPUs so a
+// multi-CPU table shows variety by default.
+function defaultStyleForNewCPU(): AIStyle {
+  const cpuCount = playerAI.filter((a) => a).length;
+  return AI_STYLES[cpuCount % AI_STYLES.length];
 }
 // when it is a CPU seat's turn we auto-play it with a short "thinking" beat
 let aiThinking = false;
@@ -525,8 +543,11 @@ function renderStart() {
   const row = new Container();
   for (let n = 2; n <= 8; n++) {
     row.addChild(button(startX + (n - 2) * step, 146, bw, bh, String(n), () => {
-      // keep custom names for seats that persist; default any new seats
+      // keep custom names/styles for seats that persist; default any new seats
       playerNames = playerNames.slice(0, n).concat(Array(Math.max(0, n - playerNames.length)).fill(null));
+      playerStyles = playerStyles.slice(0, n).concat(
+        Array(Math.max(0, n - playerStyles.length)).fill("balanced"),
+      );
       numPlayers = n;
       renderStart();
     }, { fill: n === numPlayers ? "#b87333" : "#2e7d52" }));
@@ -550,6 +571,8 @@ function renderStart() {
         `Seat ${i + 1}: ${isAI ? "CPU" : "You"}`,
         () => {
           playerAI[i] = !playerAI[i];
+          // when a seat becomes a CPU, give it a spread-out default style
+          if (playerAI[i]) playerStyles[i] = defaultStyleForNewCPU();
           // a custom name that matches the *old* default is just regenerated;
           // any genuinely custom name is kept across the toggle.
           const d = seatDefaultName(i);
@@ -581,12 +604,30 @@ function renderStart() {
         { fill: "#24414f" },
       ),
     );
-    root.addChild(label(tx + i * (tw + gap) + tw / 2, 350, "tap to rename", 10, "#9fb4c8", "center"));
+    // CPU seats get a style selector; human seats just show the rename hint.
+    if (isAI) {
+      root.addChild(
+        button(
+          tx + i * (tw + gap),
+          350,
+          tw,
+          34,
+          `Style: ${playerStyles[i]}`,
+          () => {
+            cycleStyle(i);
+            renderStart();
+          },
+          { fill: "#3a2f4a" },
+        ),
+      );
+    } else {
+      root.addChild(label(tx + i * (tw + gap) + tw / 2, 350, "tap to rename", 10, "#9fb4c8", "center"));
+    }
   }
 
   // 3) Start
   root.addChild(
-    button(W / 2 - 95, 378, 190, 56, "Start cooking", () => startGame(numPlayers), { fill: "#b87333" }),
+    button(W / 2 - 95, 388, 190, 56, "Start cooking", () => startGame(numPlayers), { fill: "#b87333" }),
   );
 
   // 4) Rules reminder
@@ -648,6 +689,8 @@ function renderTutorial() {
 
   heading("CPU chefs");
   line("Seats set to CPU cook automatically (heuristic AI); you just watch or pass the device.", 8);
+  line("Pick a style per CPU on the menu: Balanced, Aggressive (big dishes),", 8);
+  line("Conservative (small dishes, keeps a healthy hand), Greedy (chases exact chips), or Random.", 8);
 
   root.addChild(
     button(W / 2 - 95, py + ph - 56, 190, 44, "Got it — back to menu", () => {
@@ -662,7 +705,7 @@ function startGame(n: number) {
   // random seed so the 30-chip pool is drawn differently each game (engine stays
   // pure/seeded — we only pick the seed here at setup time).
   const seed = Math.floor(Math.random() * 0x7fffffff) || 1;
-  state = newGame(names, loadCatalog(), loadRules(), seed, playerAI.slice(0, n));
+  state = newGame(names, loadCatalog(), loadRules(), seed, playerAI.slice(0, n), playerStyles.slice(0, n));
   freshUI();
   clearFx();
   activeTab = "hand";
@@ -1196,7 +1239,7 @@ function renderGameForAI() {
   const mobile = W < 820;
 
   // centre status banner (the header's left/right slots are already taken)
-  root.addChild(label(W / 2, 14, `${p.name} is cooking…`, 18, "#f7dc6f", "center"));
+  root.addChild(label(W / 2, 14, `${p.name} (${p.aiStyle}) is cooking…`, 18, "#f7dc6f", "center"));
   root.addChild(label(W / 2, 38, aiStatus, 13, "#f5f5f5", "center"));
 
   renderHeader(v);
@@ -1426,7 +1469,7 @@ function beginTurn() {
   if (p.isAI) {
     aiThinking = true;
     passGate = false;
-    aiStatus = `${p.name} is cooking…`;
+    aiStatus = `${p.name} (${p.aiStyle}) is cooking…`;
     render();
     setTimeout(stepAI, 1000);
   } else {

@@ -56,7 +56,19 @@ export interface PlayerState {
   dishes: Dish[];
   /** true when this seat is driven by the heuristic AI rather than a human */
   isAI: boolean;
+  /** which AI play-style drives this seat (only meaningful when isAI) */
+  aiStyle: AIStyle;
 }
+
+// Distinct CPU play-styles. The engine stays pure/seeded — these only change how
+// the heuristic weighs cards and sizes dishes, not the RNG itself.
+export type AIStyle =
+  | "balanced" // default: conserve cards, feast on the final course
+  | "aggressive" // builds the biggest dish every course, hoards chip cards
+  | "conservative" // builds the smallest legal dish, keeps a healthy hand
+  | "greedy" // builds big and chases exact-chip matches
+  | "random"; // chaotic: random scrap / course / size / secret
+export const AI_STYLES: AIStyle[] = ["balanced", "aggressive", "conservative", "greedy", "random"];
 
 export interface Points {
   cardBase: number;
@@ -218,12 +230,20 @@ export function newGame(
   rules: Rules = loadRules(),
   seed = 1,
   ai: boolean[] = [],
+  styles: AIStyle[] = [],
 ): GameState {
   if (playerNames.length < 2 || playerNames.length > 8) {
     throw new Error("cooKING supports 2-8 players");
   }
   const state: GameState = {
-    players: playerNames.map((name, pid) => ({ pid, name, hand: [], dishes: [], isAI: ai[pid] ?? false })),
+    players: playerNames.map((name, pid) => ({
+      pid,
+      name,
+      hand: [],
+      dishes: [],
+      isAI: ai[pid] ?? false,
+      aiStyle: ai[pid] ? (styles[pid] ?? "balanced") : "balanced",
+    })),
     catalog: Object.fromEntries(catalog.map((c) => [c.id, c])),
     chips: [],
     themeChips: {} as Record<Course, Chip>,
@@ -397,29 +417,38 @@ export function endTurn(state: GameState): GameState {
 // through the seeded RNG, so an AI game is fully deterministic for a given seed.
 
 // How useful a hand card is to this player, judged by the theme chips of courses
-// they have not yet cooked. The chip's exact ingredient is worth most.
-function cardUsefulness(state: GameState, pid: number, card: Card): number {
+// they have not yet cooked. The chip's exact ingredient is worth most. The weight
+// shifts a little per play-style so different CPUs value cards differently.
+function cardUsefulness(state: GameState, pid: number, card: Card, style: AIStyle): number {
   const p = state.players[pid];
   const unbuilt = COURSES.filter((c) => !p.dishes.some((d) => d.course === c));
   let score = 0;
   for (const course of unbuilt) {
     const chip = state.themeChips[course];
     if (!chip) continue;
-    if (card.id === chip.ingredientId) score += 5;
-    else if (card.categories.includes(chip.category)) score += 3;
+    if (card.id === chip.ingredientId) {
+      score += style === "aggressive" || style === "greedy" ? 9 : 5;
+    } else if (card.categories.includes(chip.category)) {
+      score += style === "aggressive" || style === "greedy" ? 2 : 3;
+    }
   }
-  // equipment has no category but is flexible filler — keep a little value
-  if (card.categories.length === 0) score += 1;
+  // equipment has no category but is flexible filler — conservative CPUs hoard it
+  if (card.categories.length === 0) score += style === "conservative" ? 3 : 1;
   return score;
 }
 
 export function aiChooseDraftScrap(state: GameState, pid: number): string {
   const p = state.players[pid];
+  const style = p.aiStyle;
+  // random style: scrap any hand card, uniformly (seeded)
+  if (style === "random") {
+    return p.hand[Math.floor(rand(state) * p.hand.length)].instId;
+  }
   let worst = p.hand[0];
   let worstScore = Infinity;
   const tied: typeof p.hand = [];
   for (const inst of p.hand) {
-    const u = cardUsefulness(state, pid, state.catalog[inst.cardId]);
+    const u = cardUsefulness(state, pid, state.catalog[inst.cardId], style);
     if (u < worstScore) {
       worstScore = u;
       worst = inst;
@@ -435,32 +464,50 @@ export function aiChooseDraftScrap(state: GameState, pid: number): string {
 
 export function aiChooseBuild(state: GameState, pid: number): BuildInput | null {
   const p = state.players[pid];
+  const style = p.aiStyle;
   const min = state.rules.minDishCards;
   const candidates = COURSES.filter((c) => canBuild(state, c));
   if (candidates.length === 0) return null;
 
-  // pick the course whose chip the hand best supports (most matching cards)
+  // ---- choose which course to cook ----
   let best: Course | null = null;
-  let bestCount = -1;
-  for (const course of candidates) {
-    const chip = state.themeChips[course];
-    const count = p.hand.filter((i) =>
-      chip && (i.cardId === chip.ingredientId || state.catalog[i.cardId].categories.includes(chip.category)),
-    ).length;
-    if (count > bestCount) {
-      bestCount = count;
-      best = course;
+  if (style === "random") {
+    best = candidates[Math.floor(rand(state) * candidates.length)];
+  } else {
+    // pick the course whose chip the hand best supports. Greedy weights exact
+    // ingredient matches even more heavily so it commits to a strong course.
+    let bestScore = -1;
+    for (const course of candidates) {
+      const chip = state.themeChips[course];
+      let score = 0;
+      for (const i of p.hand) {
+        if (!chip) continue;
+        if (i.cardId === chip.ingredientId) score += style === "greedy" ? 3 : 1;
+        else if (state.catalog[i.cardId].categories.includes(chip.category)) score += 1;
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        best = course;
+      }
     }
   }
   if (!best) return null;
   const chip = state.themeChips[best]!;
 
-  // Conserve cards: build the minimum-size dish until only one course remains,
-  // then go large (up to 5) for the feast bonus on the final plate. This stops the
-  // AI from emptying its hand on the first two dishes and being unable to cook the
-  // third course.
+  // ---- how big a dish to build ----
   const remainingCourses = COURSES.filter((c) => !p.dishes.some((d) => d.course === c)).length;
-  const maxDish = remainingCourses > 1 ? min : 5;
+  let maxDish: number;
+  if (style === "random") {
+    const cap = Math.min(5, p.hand.length);
+    maxDish = min + Math.floor(rand(state) * (cap - min + 1));
+  } else if (style === "aggressive" || style === "greedy") {
+    maxDish = 5; // always go large
+  } else if (style === "conservative") {
+    maxDish = min; // always the smallest legal dish, hoard cards
+  } else {
+    // balanced: conserve until the last course, then feast
+    maxDish = remainingCourses > 1 ? min : 5;
+  }
 
   // dish cards: chip-matchers first (for the bonus), then fill with others
   const handEntries = p.hand.map((i) => ({ instId: i.instId, card: state.catalog[i.cardId] }));
@@ -479,12 +526,22 @@ export function aiChooseBuild(state: GameState, pid: number): BuildInput | null 
   const chosenInstIds = new Set(chosen.map((c) => c.instId));
   const chosenCats = new Set(chosen.flatMap((c) => c.card.categories));
 
-  // Secret: prefer a BLIND deck draw so we don't spend a hand card (keeps the hand
-  // healthy enough to cook the remaining courses). Only fall back to a hand card —
-  // ideally one that can't "belong" to the dish — when the deck is empty.
+  // ---- choose the secret ----
   let secretSource: "hand" | "deck";
   let secretInstId: string | undefined;
-  if (state.deck.length > 0) {
+  if (style === "random") {
+    // usually blind deck, sometimes a hand card (any non-dish one)
+    if (state.deck.length > 0 && rand(state) < 0.6) {
+      secretSource = "deck";
+    } else {
+      const pool = p.hand.filter((i) => !chosenInstIds.has(i.instId));
+      if (pool.length === 0) return null;
+      secretSource = "hand";
+      secretInstId = pool[Math.floor(rand(state) * pool.length)].instId;
+    }
+  } else if (state.deck.length > 0) {
+    // balanced / aggressive / conservative / greedy: prefer a blind deck draw so we
+    // don't spend a hand card (keeps the hand healthy for the other courses)
     secretSource = "deck";
     secretInstId = undefined;
   } else {
@@ -509,13 +566,22 @@ export function aiChooseBuild(state: GameState, pid: number): BuildInput | null 
 }
 
 // Convenience for sims/tests: play one full game where every seat uses the
-// heuristic AI. Deterministic for a given seed.
+// heuristic AI. Deterministic for a given seed. `styles` optionally varies the
+// per-seat play-style (defaults to all "balanced").
 export function playAIGame(
   playerNames: string[],
   rules: Rules = loadRules(),
   seed = 1,
+  styles: AIStyle[] = [],
 ): GameState {
-  const state = newGame(playerNames, loadCatalog(), rules, seed, playerNames.map(() => true));
+  const state = newGame(
+    playerNames,
+    loadCatalog(),
+    rules,
+    seed,
+    playerNames.map(() => true),
+    styles,
+  );
   let guard = 0;
   while (state.phase === "playing") {
     const pid = state.current;

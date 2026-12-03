@@ -16,6 +16,8 @@ import {
   loadCatalog,
   loadRules,
   COURSES,
+  AI_STYLES,
+  type AIStyle,
   type GameState,
 } from "../src/engine";
 
@@ -297,5 +299,34 @@ describe("AI opponents", () => {
     const a = playAIGame(["A", "B", "C", "D"], rules, 2024);
     const b = playAIGame(["A", "B", "C", "D"], rules, 2024);
     expect(scoreGame(a).map((p) => p.total)).toEqual(scoreGame(b).map((p) => p.total));
+  });
+
+  it("newGame assigns an AI style per seat (default balanced)", () => {
+    const s = newGame(["A", "B", "C"], catalog, rules, 3, [true, false, true], ["aggressive", "balanced", "random"]);
+    expect(s.players[0].aiStyle).toBe("aggressive");
+    expect(s.players[1].aiStyle).toBe("balanced"); // human seat ignores the style arg
+    expect(s.players[2].aiStyle).toBe("random");
+  });
+
+  it("every AI style can drive a full game to completion without crashing", () => {
+    for (const style of AI_STYLES) {
+      const styles: AIStyle[] = [style, style, "balanced"];
+      const s = playAIGame(["A", "B", "C"], rules, 1234, styles);
+      expect(s.phase).toBe("done");
+      expect(s.players.every((p) => p.dishes.length > 0)).toBe(true);
+    }
+  });
+
+  it("random-style CPU scrap returns a valid hand card", () => {
+    const mk = (style: AIStyle) =>
+      newGame(["A", "B"], catalog, rules, 5, [true, true], [style, style]);
+    const b = mk("random");
+    b.players[0].hand = [
+      { instId: "x1", cardId: catalog[0].id },
+      { instId: "x2", cardId: catalog[1].id },
+      { instId: "x3", cardId: catalog[2].id },
+    ];
+    const randomScrap = aiChooseDraftScrap(b, 0);
+    expect(b.players[0].hand.map((i) => i.instId)).toContain(randomScrap);
   });
 });
