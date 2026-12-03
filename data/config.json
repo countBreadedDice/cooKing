@@ -38,7 +38,10 @@
       "settings_highlight": "#F7DC6F",
       "secret_face_down": "#6E1423",
       "card_back": "#4A3728",
-      "table_felt": "#0a0a0a"
+      "table_felt": "#1a120b",
+      "bg_spot": "#ffd9a0",
+      "bg_accent_a": "#4a90d9",
+      "bg_accent_b": "#d84b8a"
     }
   }
 }

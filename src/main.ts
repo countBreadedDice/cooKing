@@ -102,15 +102,25 @@ function softDisc(g: Graphics, cx: number, cy: number, rx: number, ry: number, c
   }
 }
 
-// Dark "culinary neon" atmosphere: charcoal felt, a warm spotlight over the
-// centre of the table, and a soft corner vignette.
+// "Dark culinary neon" atmosphere: a warm near-black base, a soft amber spotlight
+// over the centre of the table, two faint coloured bokeh glows for depth, and a
+// corner vignette so the table reads as a lit stage in a dark kitchen.
 function drawBackdrop() {
   const g = new Graphics();
-  g.rect(0, 0, W, H).fill(hex(COLORS.special.table_felt));
-  softDisc(g, W / 2, H * 0.44, Math.max(W, H) * 0.5, Math.max(W, H) * 0.42, 0xffcf8a, 0.08, 22);
-  const cr = Math.max(W, H) * 0.42;
+  const base = hex(COLORS.special.table_felt);
+  const spot = hex(COLORS.special.bg_spot);
+  const a1 = hex(COLORS.special.bg_accent_a);
+  const a2 = hex(COLORS.special.bg_accent_b);
+  g.rect(0, 0, W, H).fill(base);
+  // warm spotlight over the table centre
+  softDisc(g, W / 2, H * 0.42, Math.max(W, H) * 0.55, Math.max(W, H) * 0.5, spot, 0.13, 28);
+  // two subtle coloured bokeh glows for a neon-kitchen depth
+  softDisc(g, W * 0.18, H * 0.82, W * 0.5, H * 0.42, a1, 0.07, 26);
+  softDisc(g, W * 0.86, H * 0.16, W * 0.46, H * 0.42, a2, 0.07, 26);
+  // corner vignette
+  const cr = Math.max(W, H) * 0.45;
   for (const [cx, cy] of [[0, 0], [W, 0], [0, H], [W, H]] as [number, number][]) {
-    softDisc(g, cx, cy, cr, cr, 0x000000, 0.18, 14);
+    softDisc(g, cx, cy, cr, cr, 0x000000, 0.22, 16);
   }
   root.addChild(g);
 }
