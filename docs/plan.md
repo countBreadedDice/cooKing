@@ -110,6 +110,12 @@ Hand: **−1 per card** remaining.
 Featured cards are never generalists (§3.1), so generalists can only score +3 —
 that is intentional: they are the safe, mediocre line of play.
 
+Match bonuses never stack: an individual or generalist card earns its single
+best match bonus (+5 exact takes priority over one +3 category bonus), and a
+dual-category card still earns at most one +3. Equipment adds its flat +2 on
+top of its +1 base; the Whim's −5 applies per card regardless of other
+bonuses.
+
 Worked example — main course featured: *Salmon, Butter, Mushroom*. You serve
 Salmon (+5), "Ocean Bounty" (+3, seafood overlaps Salmon), Oven (+2), Pear (+1):
 4 base + 11 = **15**.
@@ -204,6 +210,10 @@ Accepted defaults (owner did not veto; locked but ordinary):
 | Row stagnation (nobody sweeps, it just grows) | sweep compensation (e.g. +1 point) |
 | 8-player featured scarcity | featured count scales with player count |
 | First-player advantage in the serve race | rotate starting player / first-server order |
+
+Both headline knobs already exist as real fields in `data/config.json`:
+`points.whim_cap_per_course` (null = uncapped) and `points.sweep_bonus`
+(0 = off). Tune with `sim.py` data, never by taste.
 
 ## 7. Architecture
 

@@ -17,7 +17,9 @@
       "equipment": 2,
       "whim_hit": -5,
       "hand_card_end": -1,
-      "unserved_card": 1
+      "unserved_card": 1,
+      "whim_cap_per_course": null,
+      "sweep_bonus": 0
     }
   },
   "palette": {

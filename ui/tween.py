@@ -4,7 +4,7 @@ M5 will expand this; the core is a Tween driven by delta-time in the main loop.
 """
 from __future__ import annotations
 
-from typing import Callable
+from collections.abc import Callable
 
 
 def lerp(a: float, b: float, t: float) -> float:

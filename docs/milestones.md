@@ -5,7 +5,7 @@ column as work progresses; detail lives under each heading.
 
 | # | Milestone | Status | Depends on |
 |---|---|---|---|
-| M0 | Project bootstrap + content | **in progress** (~70%) | — |
+| M0 | Project bootstrap + content | **complete** (incl. M0.1 quality baseline) | — |
 | M1 | Pure rules engine + tests | not started | M0 |
 | M2 | Hotseat UI (placeholder art) | not started | M1 |
 | M3 | Heuristic AI | not started | M1 |
@@ -22,12 +22,20 @@ column as work progresses; detail lives under each heading.
 - [x] `docs/milestones.md` — this file
 - [x] `data/cards.json` — full 400-card deck (172 unique entries)
 - [x] `data/config.json` — tunables + color palette
-- [ ] `git init` + first commit
-- [ ] `uv init` → `pyproject.toml`, pin Python, `uv add pygame-ce pytest`
-- [ ] Engine skeleton folders (`game/`, `ui/`, `tests/`, `sim.py`, `main.py`)
-- [ ] `README.md` (pitch + how to run)
-- [ ] `tests/test_deck.py` — asserts 400 cards, 240/140/20 split, 120/32/20
+- [x] `git init` + first commit
+- [x] `uv init` → `pyproject.toml` + `uv add pygame-ce pytest`
+- [x] Engine skeleton folders (`game/`, `ui/`, `tests/`, `sim.py`, `main.py`)
+- [x] `README.md` (pitch + how to run)
+- [x] `tests/test_deck.py` — asserts 400 cards, 240/140/20 split, 120/32/20
       unique, valid categories, uniform schema
+
+M0.1 — quality baseline (added during the post-M0 review):
+- [x] `LICENSE` (MIT)
+- [x] ruff lint config + dev dependency
+- [x] CI workflow (`.github/workflows/ci.yml`: uv sync → ruff → pytest)
+- [x] `tests/test_config.py` — validates tunables + palette
+- [x] Balance knobs as real config fields: `points.whim_cap_per_course`,
+      `points.sweep_bonus` (both default off)
 
 **Done when:** `uv run pytest` passes on a repo committed to git.
 
