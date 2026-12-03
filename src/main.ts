@@ -59,6 +59,8 @@ let buildStep: "compose" | "secret" = "compose";
 // Surfaced when an announce fails, so a thrown engine error isn't silently lost
 // inside the button's click handler.
 let buildError: string | null = null;
+// A transient confirmation banner shown after a dish is successfully served.
+let serveToast: { text: string; until: number } | null = null;
 
 function hex(s: string): number {
   return parseInt(s.replace("#", ""), 16);
@@ -90,6 +92,28 @@ function label(x: number, y: number, text: string, size = 16, color = "#f5f5f5",
   return t;
 }
 
+// Soft radial disc — fakes a radial gradient by stacking translucent ellipses
+// (centre accumulates the most layers, so it reads as a glow / shadow).
+function softDisc(g: Graphics, cx: number, cy: number, rx: number, ry: number, color: number, maxAlpha: number, steps = 16) {
+  for (let i = steps; i >= 1; i--) {
+    const t = i / steps;
+    g.ellipse(cx, cy, rx * t, ry * t).fill({ color, alpha: maxAlpha / steps });
+  }
+}
+
+// Dark "culinary neon" atmosphere: charcoal felt, a warm spotlight over the
+// centre of the table, and a soft corner vignette.
+function drawBackdrop() {
+  const g = new Graphics();
+  g.rect(0, 0, W, H).fill(hex(COLORS.special.table_felt));
+  softDisc(g, W / 2, H * 0.44, Math.max(W, H) * 0.5, Math.max(W, H) * 0.42, 0xffcf8a, 0.08, 22);
+  const cr = Math.max(W, H) * 0.42;
+  for (const [cx, cy] of [[0, 0], [W, 0], [0, H], [W, H]] as [number, number][]) {
+    softDisc(g, cx, cy, cr, cr, 0x000000, 0.18, 14);
+  }
+  root.addChild(g);
+}
+
 function button(
   x: number,
   y: number,
@@ -97,17 +121,24 @@ function button(
   h: number,
   text: string,
   onClick: () => void,
-  opts: { fill?: string; enabled?: boolean } = {},
+  opts: { fill?: string; enabled?: boolean; ghost?: boolean } = {},
 ) {
   const enabled = opts.enabled ?? true;
-  const fill = enabled ? opts.fill ?? "#2e7d52" : "#444";
+  const radius = Math.min(h / 2, 22);
+  const baseFill = opts.fill ?? (opts.ghost ? "transparent" : "#2f6f5b");
   const g = new Graphics();
-  g.roundRect(0, 0, w, h, 8).fill(hex(fill)).stroke({ width: 2, color: hex("#0c1f15") });
+  if (opts.ghost) {
+    g.roundRect(0, 0, w, h, radius).stroke({ width: 1.5, color: hex(enabled ? (opts.fill ?? "#cfcfcf") : "#555") });
+    if (enabled) g.fill({ color: 0xffffff, alpha: 0.05 });
+  } else {
+    g.roundRect(0, 0, w, h, radius).fill(hex(enabled ? baseFill : "#3a3a3a"));
+  }
   g.x = x;
   g.y = y;
+  const txtColor = enabled ? (opts.ghost ? (opts.fill ?? "#e8e8e8") : contrast(baseFill)) : "#9a9a9a";
   const t = new Text({
     text,
-    style: { fill: enabled ? "#f5f5f5" : "#999", fontSize: 15, fontFamily: FONT, fontWeight: "700" },
+    style: { fill: txtColor, fontSize: 15, fontFamily: FONT, fontWeight: "700" },
   });
   t.anchor.set(0.5);
   t.x = x + w / 2;
@@ -154,6 +185,11 @@ interface AnimCard {
   h: number;
   hover: boolean;
   flash: number;
+  // base centre (cards scale/lift around their centre for a glassy pop)
+  baseCx: number;
+  baseCy: number;
+  lift: number;
+  scaleV: number;
 }
 let cards: AnimCard[] = [];
 
@@ -161,21 +197,26 @@ let cards: AnimCard[] = [];
 // to the card. Registered so the ticker can animate it.
 function makeNeonCard(x: number, y: number, w: number, h: number, color: number, opts: { onClick?: () => void } = {}) {
   const c = new Container();
-  c.x = x;
-  c.y = y;
+  // pivot at centre so hover scaling pops from the middle, not a corner
+  c.pivot.set(w / 2, h / 2);
+  c.x = x + w / 2;
+  c.y = y + h / 2;
 
   const face = new Graphics();
-  face.roundRect(0, 0, w, h, 10).fill({ color: CARD_FACE }).stroke({ width: 1, color: CARD_FACE_EDGE });
+  face.roundRect(0, 0, w, h, 12).fill({ color: CARD_FACE }).stroke({ width: 1, color: CARD_FACE_EDGE });
+  // top glass sheen
+  const sheen = new Graphics();
+  sheen.roundRect(0, 0, w, h * 0.5, 12).fill({ color: 0xffffff, alpha: 0.05 });
   const glow = new Graphics();
-  glow.roundRect(0, 0, w, h, 10).stroke({ width: 8, color, alpha: 0.3 });
+  glow.roundRect(0, 0, w, h, 12).stroke({ width: 6, color, alpha: 0.22 });
   const border = new Graphics();
-  border.roundRect(0, 0, w, h, 10).stroke({ width: 2, color, alpha: 1 });
+  border.roundRect(0, 0, w, h, 12).stroke({ width: 1.5, color, alpha: 0.9 });
   const linesG = new Graphics();
   const particlesG = new Graphics();
   const maskG = new Graphics();
-  maskG.roundRect(0, 0, w, h, 10).fill(0xffffff);
+  maskG.roundRect(0, 0, w, h, 12).fill(0xffffff);
 
-  c.addChild(face, glow, linesG, particlesG, maskG, border);
+  c.addChild(face, sheen, glow, linesG, particlesG, maskG, border);
   linesG.mask = maskG;
   particlesG.mask = maskG;
 
@@ -190,17 +231,11 @@ function makeNeonCard(x: number, y: number, w: number, h: number, color: number,
     h,
     hover: false,
     flash: 0,
+    baseCx: x + w / 2,
+    baseCy: y + h / 2,
+    lift: 0,
+    scaleV: 1,
   };
-  for (let i = 0; i < 10; i++) {
-    a.particles.push({
-      x: Math.random() * w,
-      y: Math.random() * h,
-      vx: (Math.random() - 0.5) * 0.5,
-      vy: (Math.random() - 0.5) * 0.5,
-      size: Math.random() * 1.8 + 0.6,
-      alpha: Math.random() * 0.4 + 0.1,
-    });
-  }
   cards.push(a);
 
   if (opts.onClick) {
@@ -217,34 +252,20 @@ function makeNeonCard(x: number, y: number, w: number, h: number, color: number,
 }
 
 function animateCard(a: AnimCard, t: number) {
-  const pulse = 0.22 + 0.12 * Math.sin(t * 0.003 + a.phase);
-  a.glow.alpha = Math.min(1, pulse * (a.hover ? 1.9 : 1) + a.flash);
+  const pulse = 0.16 + 0.09 * Math.sin(t * 0.003 + a.phase);
+  a.glow.alpha = Math.min(1, pulse * (a.hover ? 1.8 : 1) + a.flash);
   if (a.flash > 0.001) a.flash *= 0.9;
   else a.flash = 0;
 
-  a.particlesG.clear();
-  for (const p of a.particles) {
-    p.x += p.vx;
-    p.y += p.vy;
-    if (p.x < 0) p.x += a.w;
-    if (p.x > a.w) p.x -= a.w;
-    if (p.y < 0) p.y += a.h;
-    if (p.y > a.h) p.y -= a.h;
-    a.particlesG.circle(p.x, p.y, p.size).fill({ color: 0xffffff, alpha: p.alpha });
-  }
+  const targetLift = a.hover ? 16 : 0;
+  const targetScale = a.hover ? 1.06 : 1;
+  a.lift += (targetLift - a.lift) * 0.2;
+  a.scaleV += (targetScale - a.scaleV) * 0.2;
 
-  a.linesG.clear();
-  for (let l = 0; l < 2; l++) {
-    const baseY = a.h * (0.32 + l * 0.26);
-    a.linesG.moveTo(0, baseY);
-    const steps = 6;
-    for (let i = 1; i <= steps; i++) {
-      const px = (i / steps) * a.w;
-      const py = baseY + Math.sin(t * 0.002 + a.phase + i * 0.7 + l) * 7;
-      a.linesG.lineTo(px, py);
-    }
-  }
-  a.linesG.stroke({ width: 1.2, color: a.color, alpha: 0.18 });
+  const c = a.glow.parent as Container;
+  c.x = a.baseCx;
+  c.y = a.baseCy - a.lift;
+  c.scale.set(a.scaleV);
 }
 
 // Uniform face-down back (identity hidden until scoring). Neon cyan so it reads
@@ -342,6 +363,7 @@ function drawCardFace(
 // ---------------------------------------------------------------------------
 function renderStart() {
   clear();
+  drawBackdrop();
   root.addChild(label(W / 2 - 120, 90, "cooKING — draft & build", 30));
   root.addChild(label(W / 2 - 200, 150, "How many chefs at the table?", 18));
   const row = new Container();
@@ -380,6 +402,7 @@ function startGame(n: number) {
 // ---------------------------------------------------------------------------
 function renderPassGate() {
   clear();
+  drawBackdrop();
   const v = view(state!, state!.current);
   root.addChild(label(W / 2 - 200, H / 2 - 60, `Pass the device to ${v.players[v.current].name}`, 26));
   root.addChild(label(W / 2 - 150, H / 2 - 20, "Tap to take your turn.", 18, "#cfcfcf"));
@@ -397,30 +420,25 @@ function drawPlate(x: number, y: number, w: number, h: number, labelText: string
   const c = new Container();
   c.x = x;
   c.y = y;
-  const r = Math.max(6, Math.min(w, h) * 0.14);
-  const edge = Math.max(5, w * 0.06);
-  const so = Math.max(2, h * 0.06);
-  // outer drop shadow
+  const r = Math.max(10, Math.min(w, h) * 0.16);
+  // soft contact shadow
   const shadow = new Graphics();
-  shadow.roundRect(so * 0.5, so, w, h, r).fill({ color: 0x000000, alpha: 0.4 });
-  // plate body (white china) — also the click target when actionable
+  softDisc(shadow, w / 2, h * 0.62, w * 0.46, h * 0.3, 0x000000, 0.35, 12);
+  // porcelain body (light, warm-white)
   const body = new Graphics();
-  body.roundRect(0, 0, w, h, r).fill(0xf7f4ee).stroke({ width: 2, color: 0xbfb9ab });
-  // bevel: top highlight + bottom shadow
-  const bevel = new Graphics();
-  bevel.roundRect(2, 2, w - 4, h - 4, r * 0.92).stroke({ width: 1, color: 0xffffff, alpha: 0.7 });
-  bevel.roundRect(2, 5, w - 4, h - 9, r * 0.9).stroke({ width: 1, color: 0x000000, alpha: 0.12 });
-  // inner well (the :before ring + soft inner shadow)
-  const wx = edge, wy = edge, ww = w - 2 * edge, wh = h - 2 * edge;
-  const well = new Graphics();
-  well.roundRect(wx, wy, ww, wh, r * 0.7).fill(0xffffff).stroke({ width: 2, color: 0xffffff });
-  well.roundRect(wx + 1, wy + 1, ww - 2, wh - 2, r * 0.6).stroke({ width: 1, color: 0x000000, alpha: 0.08 });
+  body.roundRect(0, 0, w, h, r).fill(0xf6f3ee).stroke({ width: 1.5, color: 0xe2ddd2 });
+  // glossy top highlight
+  const gloss = new Graphics();
+  gloss.ellipse(w / 2, h * 0.32, w * 0.34, h * 0.16).fill({ color: 0xffffff, alpha: 0.5 });
+  // thin bright rim
+  const rim = new Graphics();
+  rim.roundRect(3, 3, w - 6, h - 6, r * 0.9).stroke({ width: 1, color: 0xffffff, alpha: 0.7 });
   // course label
-  const t = new Text({ text: labelText, style: { fill: "#6b6450", fontSize: Math.max(11, h * 0.1), fontFamily: FONT, fontStyle: "italic", fontWeight: "700" } });
+  const t = new Text({ text: labelText, style: { fill: "#6b6450", fontSize: Math.max(12, h * 0.1), fontFamily: FONT, fontStyle: "italic", fontWeight: "700" } });
   t.anchor.set(0.5);
   t.x = w / 2;
-  t.y = h * 0.13;
-  c.addChild(shadow, body, bevel, well, t);
+  t.y = h * 0.14;
+  c.addChild(shadow, body, gloss, rim, t);
 
   if (onClick) {
     // gold affordance + hint, and wire the click to the filled body (reliable)
@@ -590,7 +608,7 @@ function renderPhase(v: GV) {
   } else if (v.action === "drafted") {
     const canAny = v.canBuildCourses.length > 0;
     root.addChild(label(rx, 56, canAny ? "2) BUILD a dish, or end your turn." : "Draft done — end your turn.", 14, "#f7dc6f"));
-    if (canAny) root.addChild(button(rx, 78, 160, 40, "Build a dish", () => { buildStep = "compose"; buildMode = true; activeTab = "build"; render(); }, { fill: "#b87333" }));
+    if (canAny) root.addChild(button(rx, 78, 160, 40, "Build a dish", () => { buildStep = "compose"; buildMode = true; activeTab = "build"; render(); }, { fill: "#e0a85e" }));
     root.addChild(button(rx + 170, 78, 150, 40, "End turn", () => endTurnNow()));
   } else {
     root.addChild(label(rx, 56, "Dish built! End your turn.", 14, "#f7dc6f"));
@@ -600,6 +618,7 @@ function renderPhase(v: GV) {
 
 function renderGame() {
   clear();
+  drawBackdrop();
   const v = view(state!, state!.current);
   const mobile = W < 820;
 
@@ -621,6 +640,7 @@ function renderGame() {
       renderBuildArea(v, 8, top, W - 16, areaH, true);
       renderHand(v, top + areaH + 6, handH);
     }
+    drawServeToast();
     return;
   }
 
@@ -635,6 +655,7 @@ function renderGame() {
     renderHand(v, H - HAND_H - 26, HAND_H);
     renderPhase(v);
   }
+  drawServeToast();
 }
 
 function onHandClick(instId: string) {
@@ -686,15 +707,16 @@ function renderBuildArea(v: GV, x: number, y: number, w: number, h: number, mobi
   if (buildStep === "compose") {
     root.addChild(label(x + w / 2, y + 4, `Build a dish — pick a course, then add ${min}+ cards from your hand.`, 14, "#f7dc6f", "center"));
 
-    // course buttons (centered row above the plate)
+    // course pills (centered row above the plate)
     const btnW = Math.min(150, (w - 24) / 3);
     const courseRowW = btnW * 3 + 12;
     const courseX0 = x + (w - courseRowW) / 2;
     COURSES.forEach((course, i) => {
       const buildable = v.canBuildCourses.includes(course);
+      const isSel = selectedCourse === course;
       root.addChild(
         button(courseX0 + i * (btnW + 6), y + 26, btnW, 40, course, () => { selectedCourse = course; render(); }, {
-          fill: selectedCourse === course ? "#b87333" : "#2e7d52",
+          fill: isSel ? "#e0a85e" : "#2f6f5b",
           enabled: buildable,
         }),
       );
@@ -711,21 +733,19 @@ function renderBuildArea(v: GV, x: number, y: number, w: number, h: number, mobi
     plateDishCards(plate, dishCards.length ? { cards: dishCards } : undefined, cw);
 
     // propose + cancel below the plate (no secret yet)
-    const cY = dishTop + dishH + 10;
     const composed = Boolean(selectedCourse && selectedDish.size >= min);
-    const rowW = 300;
-    const bx = x + (w - rowW) / 2;
+    const bx = x + w / 2;
     root.addChild(
-      button(bx, cY + 66, 170, 46, "Propose dish", () => {
+      button(bx - 170, dishTop + dishH + 76, 170, 46, "Propose dish ▸", () => {
         buildError = null;
         secretFromDeck = false;
         secretInstId = null;
         pickingSecret = false;
         buildStep = "secret";
         render();
-      }, { fill: "#b87333", enabled: composed }),
+      }, { fill: "#e0a85e", enabled: composed }),
     );
-    root.addChild(button(bx + 180, cY + 70, 120, 40, "Cancel", () => { freshUI(); render(); }, { fill: "#7a3b3b" }));
+    root.addChild(button(bx + 10, dishTop + dishH + 80, 120, 40, "Cancel", () => { freshUI(); render(); }, { ghost: true }));
     return;
   }
 
@@ -747,12 +767,12 @@ function renderBuildArea(v: GV, x: number, y: number, w: number, h: number, mobi
   const halfW = Math.min(220, (w - 24) / 2);
   const secX0 = x + (w - (halfW * 2 + 8)) / 2;
   root.addChild(
-    button(secX0, cY, halfW, 40, secretFromDeck ? "Secret: BLIND from deck ✓" : "Secret: blind from deck", () => {
+    button(secX0, cY, halfW, 40, secretFromDeck ? "Secret: blind from deck ✓" : "Secret: blind from deck", () => {
       buildError = null;
       secretFromDeck = !secretFromDeck;
       if (secretFromDeck) secretInstId = null;
       render();
-    }, { fill: "#5a4a2a" }),
+    }, { fill: secretFromDeck ? "#e0a85e" : "#2f6f5b" }),
   );
   root.addChild(
     button(secX0 + halfW + 8, cY, halfW, 40, pickingSecret ? "Tap a hand card…" : "Secret: from hand", () => {
@@ -760,7 +780,7 @@ function renderBuildArea(v: GV, x: number, y: number, w: number, h: number, mobi
       pickingSecret = !pickingSecret;
       secretFromDeck = false;
       render();
-    }, { fill: "#5a2a4a" }),
+    }, { fill: pickingSecret ? "#e0a85e" : "#2f6f5b" }),
   );
   const secretLabel = secretFromDeck
     ? "Secret = blind draw from deck"
@@ -770,12 +790,11 @@ function renderBuildArea(v: GV, x: number, y: number, w: number, h: number, mobi
   root.addChild(label(x + w / 2, cY + 48, secretLabel, 13, "#cfcfcf", "center"));
 
   const ready = Boolean(secretFromDeck || secretInstId);
-  const rowW = 320;
-  const bx = x + (w - rowW) / 2;
+  const bx = x + w / 2;
   root.addChild(
-    button(bx, cY + 66, 170, 46, "Announce dish!", () => announceDish(), { fill: "#b87333", enabled: ready }),
+    button(bx - 170, cY + 66, 170, 46, "✨ Serve dish", () => announceDish(), { fill: "#e0a85e", enabled: ready }),
   );
-  root.addChild(button(bx + 200, cY + 70, 120, 40, "Back", () => { buildStep = "compose"; render(); }, { fill: "#2e4a6b" }));
+  root.addChild(button(bx + 10, cY + 70, 120, 40, "‹ Back", () => { buildStep = "compose"; render(); }, { ghost: true }));
   if (buildError) {
     root.addChild(label(x + w / 2, cY + 122, `⚠ ${buildError}`, 13, "#ff8a80", "center"));
   }
@@ -784,9 +803,10 @@ function renderBuildArea(v: GV, x: number, y: number, w: number, h: number, mobi
 function announceDish() {
   const s = state!;
   if (!selectedCourse) return;
+  const course = selectedCourse;
   try {
     applyBuild(s, {
-      course: selectedCourse,
+      course,
       cardInstIds: [...selectedDish],
       secretSource: secretFromDeck ? "deck" : "hand",
       secretInstId: secretFromDeck ? undefined : secretInstId ?? undefined,
@@ -798,7 +818,29 @@ function announceDish() {
   }
   buildError = null;
   freshUI();
+  serveToast = { text: `✦ ${course} served!`, until: performance.now() + 1600 };
   render();
+  setTimeout(() => {
+    serveToast = null;
+    render();
+  }, 1650);
+}
+
+function drawServeToast() {
+  if (!serveToast || performance.now() > serveToast.until) return;
+  const tw = 340;
+  const th = 56;
+  const bx = W / 2 - tw / 2;
+  const by = 18;
+  const glow = new Graphics();
+  glow.roundRect(bx - 2, by - 2, tw + 4, th + 4, 16).stroke({ width: 3, color: 0xe0a85e, alpha: 0.5 });
+  const g = new Graphics();
+  g.roundRect(bx, by, tw, th, 14).fill({ color: 0x10241a, alpha: 0.94 }).stroke({ width: 1.5, color: 0x3aa17e });
+  const t = new Text({ text: serveToast.text, style: { fill: "#eafff4", fontSize: 21, fontFamily: FONT, fontWeight: "700" } });
+  t.anchor.set(0.5);
+  t.x = W / 2;
+  t.y = by + th / 2;
+  root.addChild(glow, g, t);
 }
 
 function endTurnNow() {
@@ -818,6 +860,7 @@ function endTurnNow() {
 // ---------------------------------------------------------------------------
 function renderVerdict() {
   clear();
+  drawBackdrop();
   const s = state!;
   const scores = scoreGame(s);
   const winner = scores.reduce((a, b) => (b.total > a.total ? b : a));
