@@ -52,6 +52,7 @@ let screen: Screen = "start";
 let passGate = false; // hide the next player's hand until tapped
 let numPlayers = 2;
 let pendingDiscard: string | null = null; // instId of a hand card awaiting discard confirmation
+let lastHandRects: { instId: string; x: number; y: number; w: number; h: number }[] = [];
 // which seats are driven by the heuristic AI (true = CPU chef). Default all human
 // (classic hotseat); tap a seat on the start screen to make it a CPU chef.
 let playerAI: boolean[] = [false, false, false, false, false, false, false, false];
@@ -874,6 +875,7 @@ function renderHand(v: GV, labelY: number, cardH: number) {
   const cw = Math.min(HAND_W, step - gap);
   const ch = cardH;
   const handY = labelY + 18;
+  lastHandRects = [];
   v.hand.forEach((c, i) => {
     const x = 20 + i * step;
     const isDish = selectedDish.has(c.instId);
@@ -885,6 +887,7 @@ function renderHand(v: GV, labelY: number, cardH: number) {
         onClick: () => onHandClick(c.instId),
       }),
     );
+    lastHandRects.push({ instId: c.instId, x, y: handY, w: cw, h: ch });
   });
 }
 
@@ -1011,39 +1014,39 @@ function confirmDiscard() {
 
 function renderDiscardDialog() {
   const s = state!;
+  const rect = lastHandRects.find((r) => r.instId === pendingDiscard);
   const ci = s.players[s.current].hand.find((c) => c.instId === pendingDiscard);
-  if (!ci) {
+  if (!rect || !ci) {
     pendingDiscard = null;
     return;
   }
-  // dim, click-to-cancel backdrop that also blocks the board beneath from clicks
+  // soft dim for focus — non-blocking so tapping another card switches the selection
   const dim = new Graphics();
-  dim.rect(0, 0, W, H).fill({ color: 0x000000, alpha: 0.55 });
-  dim.eventMode = "static";
-  dim.on("pointertap", () => {
-    pendingDiscard = null;
-    render();
-  });
+  dim.rect(0, 0, W, H).fill({ color: 0x000000, alpha: 0.35 });
+  dim.eventMode = "none";
   root.addChild(dim);
 
-  const pw = Math.min(380, W - 60);
-  const ph = 330;
-  const px = W / 2 - pw / 2;
-  const py = H / 2 - ph / 2;
-  const panel = new Graphics();
-  panel.roundRect(px, py, pw, ph, 16).fill({ color: 0x13202a, alpha: 0.98 }).stroke({ width: 2, color: 0x3aa17e });
-  root.addChild(panel);
-  root.addChild(label(W / 2, py + 22, "Discard this card?", 20, "#f5f5f5", "center"));
+  // highlight the chosen card
+  const hl = new Graphics();
+  hl.roundRect(rect.x - 4, rect.y - 4, rect.w + 8, rect.h + 8, 12).stroke({ width: 3, color: 0xf7dc6f, alpha: 0.95 });
+  root.addChild(hl);
 
-  const cardH = 150;
-  const cardW = Math.min(104, Math.round(cardH * 0.7));
-  root.addChild(drawCardFace(W / 2 - cardW / 2, py + 48, cardW, cardH, ci.cardId, state!.catalog as any));
-
+  // "Discard this card?" just above the card
   root.addChild(
-    button(W / 2 - 175, py + ph - 64, 165, 48, "Discard", () => confirmDiscard(), { fill: "#b87333" }),
+    label(rect.x + rect.w / 2, Math.max(8, rect.y - 26), "Discard this card?", 18, "#f7dc6f", "center"),
   );
+
+  // Discard / Keep buttons overlaid on the card itself
+  const bw = 150;
+  const bh = 46;
+  const bgap = 10;
+  const totalW = bw * 2 + bgap;
+  let bx = rect.x + rect.w / 2 - totalW / 2;
+  bx = Math.max(10, Math.min(W - totalW - 10, bx));
+  const by = rect.y + rect.h / 2 - bh / 2;
+  root.addChild(button(bx, by, bw, bh, "Discard", () => confirmDiscard(), { fill: "#b87333" }));
   root.addChild(
-    button(W / 2 + 10, py + ph - 64, 165, 48, "Keep it", () => {
+    button(bx + bw + bgap, by, bw, bh, "Keep it", () => {
       pendingDiscard = null;
       render();
     }, { fill: "#2e7d52" }),
