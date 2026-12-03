@@ -12,3 +12,7 @@ npm-debug.log*
 .DS_Store
 .idea/
 .vscode/
+
+# compiled artifacts
+__pycache__/
+*.pyc
