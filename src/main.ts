@@ -436,11 +436,11 @@ function renderPassGate() {
 
 // ---- Plates: the meal sits on plates in the centre of the table ----
 
-// A single theme-chip badge pinned to the bottom of a plate: the chip's category
 // A single theme-chip badge shown under a plate, styled as a little Post-it /
 // order ticket: yellow paper with a top-to-bottom lighting gradient, an adhesive
 // strip sheen along the top, a curled bottom-right corner shadow, a slight casual
-// tilt, and the category icon + handwritten ingredient name in ink.
+// tilt, the category icon, and the handwritten ingredient name. The note sizes
+// itself to the text so the name always fits (wrapped + height grows as needed).
 type ChipLike = { ingredientId: string; category: string };
 
 function drawChipBadge(chip: ChipLike, w: number, h: number): Container {
@@ -452,10 +452,22 @@ function drawChipBadge(chip: ChipLike, w: number, h: number): Container {
   const icon = categoryIcon(cat);
   const iconFont = icon === "EQ" ? FONT : EMOJI_FONT;
 
-  const noteW = Math.max(80, Math.min(w * 0.62, 150));
-  const noteH = Math.max(42, Math.min(noteW * 0.56, 82));
   const padX = 12;
-  const stripH = Math.max(10, noteH * 0.18);
+  const stripH = 12;
+  const noteW = Math.min(170, Math.max(92, w * 0.7));
+  const nameFs = Math.max(13, Math.min(18, noteW * 0.13));
+
+  // handwritten ingredient name, wrapped to the note width so it can't overflow
+  const nt = new Text({
+    text: ingName,
+    style: { fill: "#2c2a24", fontSize: nameFs, fontFamily: FONT, fontWeight: "700", wordWrap: true, wordWrapWidth: noteW - padX * 2, align: "center" },
+  });
+  nt.anchor.set(0.5, 0);
+  const it = new Text({ text: icon, style: { fontSize: Math.min(34, noteW * 0.28), fontFamily: iconFont } });
+  it.anchor.set(0.5, 0);
+
+  const iconArea = it.height + 6;
+  const noteH = Math.max(48, Math.min(120, stripH + iconArea + nt.height + 12));
 
   const note = new Container();
   // paper
@@ -472,23 +484,15 @@ function drawChipBadge(chip: ChipLike, w: number, h: number): Container {
   const curl = new Graphics();
   softDisc(curl, noteW * 0.8, noteH * 0.94, noteW * 0.4, noteH * 0.16, 0x000000, 0.22, 6);
 
-  // content: category icon + handwritten ingredient name (ink on the note)
-  const iconSize = noteH * 0.42;
-  const it = new Text({ text: icon, style: { fontSize: iconSize, fontFamily: iconFont } });
-  it.anchor.set(0, 0.5);
-  it.x = padX;
-  it.y = stripH + (noteH - stripH) / 2;
-  const nt = new Text({
-    text: ingName,
-    style: { fill: "#2c2a24", fontSize: Math.max(14, noteH * 0.24), fontFamily: FONT, fontWeight: "700" },
-  });
-  nt.anchor.set(0, 0.5);
-  nt.x = padX + iconSize + 6;
-  nt.y = stripH + (noteH - stripH) / 2;
+  // content: icon on top, wrapped name beneath, both centred
+  it.x = noteW / 2;
+  it.y = stripH + 4;
+  nt.x = noteW / 2;
+  nt.y = stripH + 4 + iconArea;
   // category-coloured underline, tying the note to its chip's category
   const accent = new Graphics();
-  accent.moveTo(nt.x, nt.y + noteH * 0.22)
-    .lineTo(nt.x + Math.min(nt.width, noteW - padX * 2 - iconSize - 6), nt.y + noteH * 0.22)
+  accent.moveTo(noteW / 2 - nt.width / 2, nt.y + nt.height + 2)
+    .lineTo(noteW / 2 + nt.width / 2, nt.y + nt.height + 2)
     .stroke({ width: 2, color: catColorNum, alpha: 0.7 });
 
   note.addChild(g, strip, curl, it, nt, accent);
