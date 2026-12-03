@@ -84,8 +84,8 @@ export interface GameState {
   catalog: Record<string, Card>;
   /** theme-chip pool, generated at setup, separate from the 400-card deck */
   chips: Chip[];
-  /** chip dealt for the in-progress build (cleared on announce/cancel) */
-  pendingChip: Chip | null;
+  /** the 3 main-theme chips, one per course, drawn from `chips` at setup */
+  themeChips: Record<Course, Chip>;
   deck: CardInstance[];
   discard: CardInstance[];
   rules: Rules;
@@ -187,11 +187,6 @@ function makeChipPool(state: GameState, n: number): Chip[] {
   return pool;
 }
 
-// Draw a chip from the pool (with replacement — the pool is the fixed palette).
-function drawChip(state: GameState): Chip {
-  return state.chips[Math.floor(rand(state) * state.chips.length)];
-}
-
 // --------------------------------------------------------------------------
 // Setup
 // --------------------------------------------------------------------------
@@ -209,7 +204,7 @@ export function newGame(
     players: playerNames.map((name, pid) => ({ pid, name, hand: [], dishes: [] })),
     catalog: Object.fromEntries(catalog.map((c) => [c.id, c])),
     chips: [],
-    pendingChip: null,
+    themeChips: {} as Record<Course, Chip>,
     deck: expandDeck(catalog),
     discard: [],
     rules,
@@ -222,6 +217,17 @@ export function newGame(
   };
 
   state.chips = makeChipPool(state, rules.chipPoolSize);
+  // Draw the 3 main themes — one chip per course — from the pool.
+  {
+    const used = new Set<number>();
+    for (const course of COURSES) {
+      let idx = Math.floor(rand(state) * state.chips.length);
+      let guard = 0;
+      while (used.has(idx) && guard++ < 1000) idx = Math.floor(rand(state) * state.chips.length);
+      used.add(idx);
+      state.themeChips[course] = state.chips[idx];
+    }
+  }
   for (const player of state.players) {
     for (let i = 0; i < rules.handSize; i++) {
       player.hand.push(drawOne(state));
@@ -277,17 +283,10 @@ export interface BuildInput {
   secretInstId?: string;
 }
 
-// Begin building a course: deal this dish its theme chip (shown on the plate so
-// the player can cook toward it). Only one build is in progress at a time.
+// Begin building a course. The course's theme chip (drawn at setup) is shown on
+// the plate so the player can cook toward it; the guard is the only effect here.
 export function startBuild(state: GameState, course: Course): GameState {
   if (!canBuild(state, course)) throw new Error("illegal build");
-  state.pendingChip = drawChip(state);
-  return state;
-}
-
-// Abandon the in-progress build (e.g. user cancels): drop the pending chip.
-export function cancelBuild(state: GameState): GameState {
-  state.pendingChip = null;
   return state;
 }
 
@@ -330,10 +329,8 @@ export function applyBuild(state: GameState, input: BuildInput): GameState {
   const remove = new Set([...input.cardInstIds, ...(input.secretSource === "hand" ? [secretInstId!] : [])]);
   p.hand = p.hand.filter((c) => !remove.has(c.instId));
 
-  // attach the theme chip dealt when this build began (fall back to a fresh draw
-  // for direct API callers who skipped startBuild)
-  const chip = state.pendingChip ?? drawChip(state);
-  state.pendingChip = null;
+  // attach this course's main-theme chip
+  const chip = state.themeChips[input.course];
 
   const dish: Dish = {
     id: `dish${state.dishCounter++}`,
@@ -399,6 +396,7 @@ export interface GameView {
   deckCount: number;
   discardCount: number;
   chips: Chip[];
+  themeChips: Record<Course, Chip>;
   players: PlayerView[];
   hand: (PublicCard & { instId: string })[];
   action: ActionPhase;
@@ -438,6 +436,7 @@ export function view(state: GameState, pid: number): GameView {
     deckCount: state.deck.length,
     discardCount: state.discard.length,
     chips: state.chips,
+    themeChips: state.themeChips,
     players,
     hand: you.hand.map((i) => ({ ...pub(state.catalog[i.cardId]), instId: i.instId })),
     action: state.action,

@@ -43,6 +43,7 @@ describe("setup", () => {
       expect(s.players).toHaveLength(n);
       s.players.forEach((p) => expect(p.hand).toHaveLength(7));
       expect(s.chips).toHaveLength(30);
+      expect(Object.keys(s.themeChips)).toHaveLength(3);
       expect(s.deck.length).toBe(400 - 7 * n);
     }
   });

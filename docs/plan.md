@@ -13,15 +13,17 @@
 
 You and 1–7 friends are chefs cooking for the Hermit King. Set apart from the
 deck is a pool of **30 theme chips** — each names one exact ingredient and that
-ingredient's category. When you start building a course, the plate is dealt a
-**chip** that becomes that dish's theme (shown on the plate so you can cook
-toward it). Then, over **4 rounds**, each player on their turn **drafts** (scrap
-1 card, draw 2) and — from round 2 on — **builds a dish**: pick **3+ cards** from
-your hand, announce them for a course (appetizer / main / dessert), and slide
-**one card face-down** underneath as a **secret component**. At the end the King
-scores every dish: points for the cards, a theme bonus if the dish matches its
-chip (**+5** for the exact ingredient, **+3** for any card of that category), and
-a **−5 bite** if your secret card turns out to "belong" to that dish.
+ingredient's category. At the start, **3 chips are drawn from the pool as the
+meal's main themes — one per course** (appetizer / main / dessert); each is
+shown **under its plate**. When you start building a course, the plate already
+shows that course's theme chip so you can cook toward it. Then, over **4 rounds**,
+each player on their turn **drafts** (scrap 1 card, draw 2) and — from round 2 on
+— **builds a dish**: pick **3+ cards** from your hand, announce them for a
+course, and slide **one card face-down** underneath as a **secret component**.
+At the end the King scores every dish: points for the cards, a theme bonus if the
+dish matches its course's chip (**+5** for the exact ingredient, **+3** for any
+card of that category), and a **−5 bite** if your secret card turns out to
+"belong" to that dish.
 
 ## 2. Setup
 
@@ -32,6 +34,9 @@ a **−5 bite** if your secret card turns out to "belong" to that dish.
   ingredient's category: the **exact** match and the **category** match used for
   scoring. The pool is generated once at game start from the catalog (seeded RNG)
   and is **not** part of the 400-card deck.
+- From that pool, **draw 3 chips as the meal's main themes — one per course**
+  (appetizer / main / dessert). Each course's plate shows its theme chip, so the
+  theme is visible before and while you cook.
 - Player order is fixed for the game. Round 1 is **draft-only** (setup); from
   round 2 each turn is draft **then build**.
 
@@ -80,9 +85,10 @@ The game ends after **round 4**. Each dish is scored independently:
 | Each card left in your hand at the end | −1 (handPenalty) |
 
 The chip bonus is evaluated **once per dish**: exact ingredient beats category
-(no stacking). Every dish is dealt its chip when its course build begins, so the
-theme is visible on the plate while you cook. Chips come from a 30-chip pool kept
-**separate from the 400-card deck**.
+(no stacking). Each course's chip is one of the 3 main themes drawn from the
+30-chip pool at setup, and is shown **under that course's plate** so the theme is
+visible while you cook. Chips come from a 30-chip pool kept **separate from the
+400-card deck**.
 
 A player's total is the sum of their dishes minus leftover-hand penalty. Highest
 total wins; the King breaks ties by fewest leftover cards, then alphabetically.
@@ -116,7 +122,8 @@ total wins; the King breaks ties by fewest leftover cards, then alphabetically.
   and more intuitive than the v1 Whim.
 - **4 rounds, build from round 2**: bounded game length, no stall; tunable in
   config (`rounds`, `buildFromRound`).
-- **Theme chips (30, separate from the deck)**: each dish is dealt one chip when
-  its course build begins and shown on the plate; +5 for the exact ingredient, +3
-  for the chip's category, once per dish. Replaces the old 3 visible Settings
-  cards as the single theme anchor.
+- **Theme chips (30, separate from the deck)**: a 30-chip pool is generated at
+  setup; **3 are drawn as the meal's main themes — one per course** (appetizer /
+  main / dessert) — and each is shown **under its plate**. A dish scores +5 for the
+  course chip's exact ingredient or +3 for its category, once per dish. Replaces
+  the old 3 visible Settings cards as the single theme anchor.
