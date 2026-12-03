@@ -1,0 +1,202 @@
+import { describe, it, expect } from "vitest";
+import {
+  newGame,
+  expandDeck,
+  view,
+  applyDraft,
+  applyBuild,
+  endTurn,
+  canBuild,
+  canDraft,
+  scoreGame,
+  playRandomGame,
+  loadCatalog,
+  loadRules,
+  COURSES,
+  type GameState,
+} from "../src/engine";
+
+const catalog = loadCatalog();
+const rules = loadRules();
+
+describe("deck", () => {
+  it("always expands to exactly 400 cards", () => {
+    expect(expandDeck(catalog).length).toBe(400);
+  });
+  it("has 240 individual / 140 generalist / 20 equipment", () => {
+    const deck = expandDeck(catalog);
+    const byType: Record<string, number> = {};
+    for (const inst of deck) {
+      const t = catalog.find((c) => c.id === inst.cardId)!.type;
+      byType[t] = (byType[t] ?? 0) + 1;
+    }
+    expect(byType["individual"]).toBe(240);
+    expect(byType["generalist"]).toBe(140);
+    expect(byType["equipment"]).toBe(20);
+  });
+});
+
+describe("setup", () => {
+  it("deals 7 to each of 2-8 players, draws 3 settings, leaves 400-3-7n in deck", () => {
+    for (let n = 2; n <= 8; n++) {
+      const s = newGame(Array.from({ length: n }, (_, i) => `P${i}`), catalog, rules, 1);
+      expect(s.players).toHaveLength(n);
+      s.players.forEach((p) => expect(p.hand).toHaveLength(7));
+      expect(s.settings).toHaveLength(3);
+      expect(s.deck.length).toBe(400 - 3 - 7 * n);
+    }
+  });
+  it("rejects out-of-range player counts", () => {
+    expect(() => newGame([], catalog, rules, 1)).toThrow();
+    expect(() => newGame(Array.from({ length: 9 }, (_, i) => `P${i}`), catalog, rules, 1)).toThrow();
+  });
+});
+
+function draft(state: GameState, pid: number) {
+  const hand = state.players[pid].hand;
+  applyDraft(state, hand[0].instId);
+}
+
+describe("draft", () => {
+  it("scraps 1 and draws 2 (net +1)", () => {
+    const s = newGame(["A", "B"], catalog, rules, 2);
+    const before = s.players[0].hand.length;
+    applyDraft(s, s.players[0].hand[0].instId);
+    expect(s.players[0].hand.length).toBe(before - 1 + 2);
+    expect(s.action).toBe("drafted");
+  });
+  it("cannot draft twice in a turn", () => {
+    const s = newGame(["A", "B"], catalog, rules, 2);
+    applyDraft(s, s.players[0].hand[0].instId);
+    expect(canDraft(s)).toBe(false);
+  });
+  it("cannot build before drafting", () => {
+    const s = newGame(["A", "B"], catalog, rules, 2);
+    expect(canBuild(s, "appetizer")).toBe(false);
+  });
+});
+
+describe("build", () => {
+  it("round 1 cannot build (buildFromRound=2)", () => {
+    const s = newGame(["A", "B"], catalog, rules, 2);
+    draft(s, 0);
+    expect(canBuild(s, "appetizer")).toBe(false);
+  });
+  it("round 2 can build a 3-card dish with a hand secret", () => {
+    const s = newGame(["A", "B"], catalog, rules, 2);
+    draft(s, 0);
+    endTurn(s); // -> B round1
+    draft(s, 1);
+    endTurn(s); // -> A round2
+    draft(s, 0);
+    expect(canBuild(s, "appetizer")).toBe(true);
+    const hand = s.players[0].hand;
+    const dishCards = hand.slice(0, 3).map((c) => c.instId);
+    const secret = hand[3];
+    applyBuild(s, { course: "appetizer", cardInstIds: dishCards, secretSource: "hand", secretInstId: secret.instId });
+    expect(s.players[0].dishes).toHaveLength(1);
+    expect(s.players[0].dishes[0].course).toBe("appetizer");
+    expect(s.players[0].dishes[0].secretCardId).toBe(secret.cardId);
+    expect(s.action).toBe("built");
+  });
+  it("cannot build the same course twice", () => {
+    const s = newGame(["A", "B"], catalog, rules, 2);
+    draft(s, 0); endTurn(s); draft(s, 1); endTurn(s); draft(s, 0);
+    const hand = s.players[0].hand;
+    applyBuild(s, { course: "appetizer", cardInstIds: hand.slice(0, 3).map((c) => c.instId), secretSource: "hand", secretInstId: hand[3].instId });
+    endTurn(s); // B round2
+    draft(s, 1); endTurn(s); // A round3
+    draft(s, 0);
+    expect(canBuild(s, "appetizer")).toBe(false);
+    expect(canBuild(s, "main")).toBe(true);
+  });
+  it("rejects a dish with fewer than minDishCards", () => {
+    const s = newGame(["A", "B"], catalog, rules, 2);
+    draft(s, 0); endTurn(s); draft(s, 1); endTurn(s); draft(s, 0);
+    const hand = s.players[0].hand;
+    expect(() => applyBuild(s, { course: "appetizer", cardInstIds: hand.slice(0, 2).map((c) => c.instId), secretSource: "hand", secretInstId: hand[2].instId })).toThrow();
+  });
+  it("blind secret draws from the deck", () => {
+    const s = newGame(["A", "B"], catalog, rules, 2);
+    draft(s, 0); endTurn(s); draft(s, 1); endTurn(s); draft(s, 0);
+    const deckBefore = s.deck.length;
+    const hand = s.players[0].hand;
+    applyBuild(s, { course: "appetizer", cardInstIds: hand.slice(0, 3).map((c) => c.instId), secretSource: "deck" });
+    expect(s.deck.length).toBe(deckBefore - 1);
+    expect(s.players[0].dishes[0].secretCardId).toBeTruthy();
+  });
+});
+
+describe("scoring", () => {
+  it("secret matching the dish category applies -5", () => {
+    const s = newGame(["A", "B"], catalog, rules, 2);
+    // force a controlled dish: 3 meat cards + meat secret
+    const meatHand = catalog.filter((c) => c.categories.includes("meat")).slice(0, 4);
+    const inst = (cid: string) => ({ instId: cid + "#x", cardId: cid });
+    s.players[0].hand = meatHand.map((c) => inst(c.id));
+    s.players[0].dishes.push({ id: "d1", byPid: 0, course: "appetizer", cardIds: meatHand.slice(0, 3).map((c) => c.id), secretCardId: meatHand[3].id });
+    const [a] = scoreGame(s);
+    const dish = a.dishes[0];
+    expect(dish.secretPenalty).toBe(-5);
+  });
+  it("non-matching secret is safe", () => {
+    const s = newGame(["A", "B"], catalog, rules, 2);
+    const meat = catalog.filter((c) => c.categories.includes("meat")).slice(0, 3);
+    const fruit = catalog.find((c) => c.categories.includes("fruit"))!;
+    const inst = (cid: string) => ({ instId: cid + "#x", cardId: cid });
+    s.players[0].hand = [...meat, fruit].map((c) => inst(c.id));
+    s.players[0].dishes.push({ id: "d1", byPid: 0, course: "appetizer", cardIds: meat.map((c) => c.id), secretCardId: fruit.id });
+    const [a] = scoreGame(s);
+    expect(a.dishes[0].secretPenalty).toBe(0);
+  });
+});
+
+describe("privacy (view)", () => {
+  it("a player's view exposes only that player's own hand, never another's", () => {
+    const s = newGame(["A", "B"], catalog, rules, 3);
+    draft(s, 0); // A's turn
+    const va = view(s, 0);
+    // A sees their own hand...
+    expect(va.hand.map((h) => h.instId).sort()).toEqual(
+      s.players[0].hand.map((c) => c.instId).sort(),
+    );
+    // ...and no per-player object carries a `hand` array (only a count).
+    expect(va.players.every((p) => !("hand" in (p as any)))).toBe(true);
+    // A's own `hand` must contain exactly A's cards — never B's.
+    const aInstIds = new Set(s.players[0].hand.map((c) => c.instId));
+    for (const h of va.hand) expect(aInstIds.has(h.instId)).toBe(true);
+  });
+  it("deck contents and secret identities are never in any view", () => {
+    const s = newGame(["A", "B"], catalog, rules, 3);
+    draft(s, 0); endTurn(s); draft(s, 1); endTurn(s); draft(s, 0);
+    const hand = s.players[0].hand;
+    applyBuild(s, { course: "appetizer", cardInstIds: hand.slice(0, 3).map((c) => c.instId), secretSource: "hand", secretInstId: hand[3].instId });
+    const v = view(s, 0);
+    // dishes expose a `hasSecret` flag but never the secret's identity
+    expect(v.players.flatMap((p) => p.dishes).every((d) => !("secretCardId" in (d as any)))).toBe(true);
+    // deck is only a count, never the cards
+    const vStr = JSON.stringify(v);
+    expect(vStr.includes("\"deck\"")).toBe(false);
+    expect(vStr.includes("secretCardId")).toBe(false);
+  });
+});
+
+describe("full game", () => {
+  it("a 100-game random-bot sim completes and stays within card bounds", () => {
+    let totalTurns = 0;
+    for (let i = 0; i < 100; i++) {
+      const s = playRandomGame(["A", "B", "C"], rules, 1000 + i);
+      expect(s.phase).toBe("done");
+      // every card accounted for: hands + dishes + settings + deck + discard = 400
+      let accounted = s.settings.length;
+      for (const p of s.players) {
+        accounted += p.hand.length;
+        for (const d of p.dishes) accounted += d.cardIds.length + 1; // +1 secret
+      }
+      accounted += s.deck.length + s.discard.length;
+      expect(accounted).toBe(400);
+      totalTurns++;
+    }
+    expect(totalTurns).toBe(100);
+  });
+});

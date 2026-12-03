@@ -1,0 +1,508 @@
+/**
+ * cooKING v2 engine — pure TypeScript, no PixiJS, no I/O, seeded RNG.
+ *
+ * Implements the draft-and-build loop from docs/plan.md v2.0. The renderer
+ * (src/ui or src/main) calls newGame/applyDraft/applyBuild/endTurn and renders
+ * view(state, pid) so each player only sees their own information.
+ */
+
+import cardsData from "../data/cards.json";
+import configData from "../data/config.json";
+
+// --------------------------------------------------------------------------
+// Types
+// --------------------------------------------------------------------------
+
+export type CardType = "individual" | "generalist" | "equipment";
+export type Course = "appetizer" | "main" | "dessert";
+export const COURSES: Course[] = ["appetizer", "main", "dessert"];
+
+export interface Card {
+  id: string;
+  type: CardType;
+  name: string;
+  categories: string[];
+  copies: number;
+}
+
+export interface CardInstance {
+  instId: string;
+  cardId: string;
+}
+
+export interface Dish {
+  id: string;
+  byPid: number;
+  course: Course;
+  /** card IDs (catalog keys), NOT instance IDs — dishes are public once placed */
+  cardIds: string[];
+  /** card ID of the face-down secret component (revealed only at scoring) */
+  secretCardId: string;
+}
+
+export interface PlayerState {
+  pid: number;
+  name: string;
+  hand: CardInstance[];
+  dishes: Dish[];
+}
+
+export interface Points {
+  cardBase: number;
+  settingsIndividual: number;
+  settingsCategory: number;
+  secretPenalty: number;
+  feastThreshold: number;
+  feastBonus: number;
+  handPenalty: number;
+}
+
+export interface Rules {
+  rounds: number;
+  buildFromRound: number;
+  handSize: number;
+  draftScrap: number;
+  draftDraw: number;
+  minDishCards: number;
+  settingsCount: number;
+  points: Points;
+}
+
+export type ActionPhase = "none" | "drafted" | "built";
+
+export interface GameState {
+  players: PlayerState[];
+  catalog: Record<string, Card>;
+  settings: CardInstance[];
+  deck: CardInstance[];
+  discard: CardInstance[];
+  rules: Rules;
+  rngState: number;
+  current: number;
+  round: number;
+  phase: "playing" | "done";
+  action: ActionPhase;
+  dishCounter: number;
+}
+
+// --------------------------------------------------------------------------
+// Config
+// --------------------------------------------------------------------------
+
+export interface Palette {
+  card_types: Record<string, string>;
+  categories: Record<string, string>;
+  special: Record<string, string>;
+}
+
+export function loadRules(): Rules {
+  const r = (configData as any).rules;
+  return {
+    rounds: r.rounds,
+    buildFromRound: r.buildFromRound,
+    handSize: r.handSize,
+    draftScrap: r.draftScrap,
+    draftDraw: r.draftDraw,
+    minDishCards: r.minDishCards,
+    settingsCount: r.settingsCount,
+    points: r.points,
+  };
+}
+
+export function loadPalette(): Palette {
+  return (configData as any).palette;
+}
+
+export function loadCatalog(): Card[] {
+  return (cardsData as any).cards.map((c: any) => ({
+    id: c.id,
+    type: c.type,
+    name: c.name,
+    categories: c.categories ?? [],
+    copies: c.copies,
+  }));
+}
+
+// --------------------------------------------------------------------------
+// Seeded RNG (mulberry32) — state threaded through GameState.rngState
+// --------------------------------------------------------------------------
+
+function rand(state: GameState): number {
+  let a = state.rngState | 0;
+  a = (a + 0x6d2b79f5) | 0;
+  let t = Math.imul(a ^ (a >>> 15), 1 | a);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  state.rngState = a;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+
+// --------------------------------------------------------------------------
+// Deck
+// --------------------------------------------------------------------------
+
+export function expandDeck(catalog: Card[]): CardInstance[] {
+  const deck: CardInstance[] = [];
+  for (const card of catalog) {
+    for (let i = 0; i < card.copies; i++) {
+      deck.push({ instId: `${card.id}#${i}`, cardId: card.id });
+    }
+  }
+  return deck;
+}
+
+function drawOne(state: GameState): CardInstance {
+  const i = Math.floor(rand(state) * state.deck.length);
+  const [inst] = state.deck.splice(i, 1);
+  return inst;
+}
+
+// --------------------------------------------------------------------------
+// Setup
+// --------------------------------------------------------------------------
+
+export function newGame(
+  playerNames: string[],
+  catalog: Card[] = loadCatalog(),
+  rules: Rules = loadRules(),
+  seed = 1,
+): GameState {
+  if (playerNames.length < 2 || playerNames.length > 8) {
+    throw new Error("cooKING supports 2-8 players");
+  }
+  const state: GameState = {
+    players: playerNames.map((name, pid) => ({ pid, name, hand: [], dishes: [] })),
+    catalog: Object.fromEntries(catalog.map((c) => [c.id, c])),
+    settings: [],
+    deck: expandDeck(catalog),
+    discard: [],
+    rules,
+    rngState: seed | 0,
+    current: 0,
+    round: 1,
+    phase: "playing",
+    action: "none",
+    dishCounter: 0,
+  };
+
+  for (let i = 0; i < rules.settingsCount; i++) {
+    state.settings.push(drawOne(state));
+  }
+  for (const player of state.players) {
+    for (let i = 0; i < rules.handSize; i++) {
+      player.hand.push(drawOne(state));
+    }
+  }
+  return state;
+}
+
+// --------------------------------------------------------------------------
+// Moves
+// --------------------------------------------------------------------------
+
+export function canDraft(state: GameState): boolean {
+  // Draft is mandatory each turn; if the deck is empty we still scrap (no draw)
+  // so the game can never soft-lock on an empty deck.
+  return (
+    state.phase === "playing" &&
+    state.action === "none" &&
+    state.players[state.current].hand.length >= state.rules.draftScrap
+  );
+}
+
+export function canBuild(state: GameState, course: Course): boolean {
+  const p = state.players[state.current];
+  return (
+    state.phase === "playing" &&
+    state.action === "drafted" &&
+    state.round >= state.rules.buildFromRound &&
+    !p.dishes.some((d) => d.course === course) &&
+    p.hand.length >= state.rules.minDishCards + 1
+  );
+}
+
+export function applyDraft(state: GameState, scrapInstId: string): GameState {
+  if (!canDraft(state)) throw new Error("illegal draft");
+  const p = state.players[state.current];
+  const idx = p.hand.findIndex((c) => c.instId === scrapInstId);
+  if (idx < 0) throw new Error("scrap card not in hand");
+  const [scrapped] = p.hand.splice(idx, 1);
+  state.discard.push(scrapped);
+  for (let i = 0; i < state.rules.draftDraw; i++) {
+    if (state.deck.length === 0) break;
+    p.hand.push(drawOne(state));
+  }
+  state.action = "drafted";
+  return state;
+}
+
+export interface BuildInput {
+  course: Course;
+  cardInstIds: string[];
+  secretSource: "hand" | "deck";
+  secretInstId?: string;
+}
+
+export function applyBuild(state: GameState, input: BuildInput): GameState {
+  if (!canBuild(state, input.course)) throw new Error("illegal build");
+  if (input.cardInstIds.length < state.rules.minDishCards) {
+    throw new Error("dish needs at least minDishCards");
+  }
+  const p = state.players[state.current];
+  const handIds = new Set(p.hand.map((c) => c.instId));
+  for (const id of input.cardInstIds) {
+    if (!handIds.has(id)) throw new Error("dish card not in hand");
+  }
+  if (new Set(input.cardInstIds).size !== input.cardInstIds.length) {
+    throw new Error("duplicate dish card");
+  }
+
+  let secretInstId = input.secretInstId;
+  let secretCardId = "";
+  if (input.secretSource === "deck") {
+    if (state.deck.length === 0) throw new Error("deck empty for blind secret");
+    const drawn = drawOne(state); // instance removed from deck here
+    secretInstId = drawn.instId;
+    secretCardId = drawn.cardId;
+  } else {
+    if (!secretInstId || !handIds.has(secretInstId)) {
+      throw new Error("secret card not in hand");
+    }
+    if (input.cardInstIds.includes(secretInstId)) {
+      throw new Error("secret cannot also be a dish card");
+    }
+  }
+
+  // Resolve card IDs from the CURRENT hand BEFORE we mutate it.
+  const handCardId = (instId: string) => p.hand.find((c) => c.instId === instId)?.cardId ?? instId;
+  const dishCardIds = input.cardInstIds.map((i) => handCardId(i));
+  secretCardId = input.secretSource === "deck" ? secretCardId : handCardId(secretInstId!);
+
+  // remove dish cards and (if hand secret) the secret from hand
+  const remove = new Set([...input.cardInstIds, ...(input.secretSource === "hand" ? [secretInstId!] : [])]);
+  p.hand = p.hand.filter((c) => !remove.has(c.instId));
+
+  const dish: Dish = {
+    id: `dish${state.dishCounter++}`,
+    byPid: p.pid,
+    course: input.course,
+    cardIds: dishCardIds,
+    secretCardId,
+  };
+  p.dishes.push(dish);
+  state.action = "built";
+  return state;
+}
+
+export function endTurn(state: GameState): GameState {
+  if (state.action === "none") throw new Error("must draft before ending turn");
+  const n = state.players.length;
+  if (state.current < n - 1) {
+    state.current += 1;
+  } else {
+    state.round += 1;
+    state.current = 0;
+    if (state.round > state.rules.rounds) {
+      state.phase = "done";
+    }
+  }
+  state.action = "none";
+  return state;
+}
+
+// --------------------------------------------------------------------------
+// View (per-player privacy)
+// --------------------------------------------------------------------------
+
+export interface PublicCard {
+  id: string;
+  name: string;
+  type: CardType;
+  categories: string[];
+}
+
+export interface PublicDish {
+  course: Course;
+  byPid: number;
+  cards: PublicCard[];
+  hasSecret: true;
+}
+
+export interface PlayerView {
+  pid: number;
+  name: string;
+  handCount: number;
+  dishes: PublicDish[];
+}
+
+export interface GameView {
+  you: number;
+  phase: "playing" | "done";
+  round: number;
+  rounds: number;
+  current: number;
+  deckCount: number;
+  discardCount: number;
+  settings: PublicCard[];
+  players: PlayerView[];
+  hand: (PublicCard & { instId: string })[];
+  action: ActionPhase;
+  canBuildCourses: Course[];
+  draftScrapOptions: string[];
+}
+
+function pub(card: Card): PublicCard {
+  return { id: card.id, name: card.name, type: card.type, categories: card.categories };
+}
+
+export function view(state: GameState, pid: number): GameView {
+  const you = state.players[pid];
+  const players: PlayerView[] = state.players.map((p) => ({
+    pid: p.pid,
+    name: p.name,
+    handCount: p.hand.length,
+    dishes: p.dishes.map((d) => ({
+      course: d.course,
+      byPid: d.byPid,
+      cards: d.cardIds.map((id) => pub(state.catalog[id])),
+      hasSecret: true as const,
+    })),
+  }));
+
+  const canBuildByCourse = COURSES.filter(
+    (c) => state.current === pid && canBuild(state, c),
+  );
+
+  return {
+    you: pid,
+    phase: state.phase,
+    round: state.round,
+    rounds: state.rules.rounds,
+    current: state.current,
+    deckCount: state.deck.length,
+    discardCount: state.discard.length,
+    settings: state.settings.map((i) => pub(state.catalog[i.cardId])),
+    players,
+    hand: you.hand.map((i) => ({ ...pub(state.catalog[i.cardId]), instId: i.instId })),
+    action: state.action,
+    canBuildCourses: canBuildByCourse,
+    draftScrapOptions: you.hand.map((i) => i.instId),
+  };
+}
+
+// --------------------------------------------------------------------------
+// Scoring
+// --------------------------------------------------------------------------
+
+export interface DishLine {
+  name: string;
+  points: number;
+}
+export interface DishScore {
+  course: Course;
+  lines: DishLine[];
+  secretPenalty: number;
+  subtotal: number;
+}
+export interface PlayerScore {
+  pid: number;
+  name: string;
+  dishes: DishScore[];
+  handPenalty: number;
+  total: number;
+}
+
+export function scoreGame(state: GameState): PlayerScore[] {
+  const rules = state.rules;
+  const p = rules.points;
+  const settingsCards = state.settings.map((i) => state.catalog[i.cardId]);
+
+  return state.players.map((player) => {
+    const dishes: DishScore[] = player.dishes.map((dish) => {
+      const cards = dish.cardIds.map((id) => state.catalog[id]);
+      const lines: DishLine[] = [];
+      let subtotal = 0;
+
+      const dishCategories = new Set<string>();
+      for (const c of cards) c.categories.forEach((cat) => dishCategories.add(cat));
+
+      for (const c of cards) {
+        let pts = p.cardBase;
+        let matched = false;
+        for (const s of settingsCards) {
+          if (c.id === s.id) {
+            pts += p.settingsIndividual;
+            matched = true;
+            break;
+          }
+        }
+        if (!matched) {
+          for (const s of settingsCards) {
+            if (s.categories.some((cat) => c.categories.includes(cat))) {
+              pts += p.settingsCategory;
+              break;
+            }
+          }
+        }
+        lines.push({ name: c.name, points: pts });
+        subtotal += pts;
+      }
+
+      if (cards.length >= p.feastThreshold) {
+        lines.push({ name: "Feast!", points: p.feastBonus });
+        subtotal += p.feastBonus;
+      }
+
+      // secret penalty: if secret "is used for the dish"
+      const secret = state.catalog[dish.secretCardId];
+      let secretPenalty = 0;
+      const secretMatches =
+        secret.id === cards[0]?.id ||
+        secret.categories.some((cat) => dishCategories.has(cat));
+      if (secretMatches) {
+        secretPenalty = p.secretPenalty;
+        subtotal += secretPenalty;
+      }
+
+      return { course: dish.course, lines, secretPenalty, subtotal };
+    });
+
+    const handPenalty = p.handPenalty * player.hand.length;
+    const total = dishes.reduce((a, d) => a + d.subtotal, 0) + handPenalty;
+    return { pid: player.pid, name: player.name, dishes, handPenalty, total };
+  });
+}
+
+// --------------------------------------------------------------------------
+// Simulation helper (for tests / balance)
+// --------------------------------------------------------------------------
+
+export function playRandomGame(
+  playerNames: string[],
+  rules: Rules = loadRules(),
+  seed = 1,
+): GameState {
+  const state = newGame(playerNames, loadCatalog(), rules, seed);
+  let guard = 0;
+  while (state.phase === "playing") {
+    if (state.action === "none") {
+      const hand = state.players[state.current].hand;
+      if (hand.length > 0) applyDraft(state, hand[0].instId);
+    }
+    // try to build a course if able
+    const course = COURSES.find((c) => canBuild(state, c));
+    if (course) {
+      const hand = state.players[state.current].hand;
+      const pick = hand.slice(0, Math.max(state.rules.minDishCards, 3)).map((c) => c.instId);
+      const secretSource = state.deck.length > 0 ? "deck" : "hand";
+      const secretInstId = secretSource === "hand" ? hand[hand.length - 1].instId : undefined;
+      try {
+        applyBuild(state, { course, cardInstIds: pick, secretSource, secretInstId: secretInstId! });
+      } catch {
+        /* skip */
+      }
+    }
+    endTurn(state);
+    if (++guard > 10000) throw new Error("random game did not terminate");
+  }
+  return state;
+}

@@ -1,16 +1,24 @@
-# Python
-__pycache__/
-*.py[cod]
-.pytest_cache/
-*.egg-info/
-.eggs/
+# dependencies
+node_modules/
+
+# build output
 dist/
-build/
 
-# Virtual environments
-.venv/
-venv/
+# logs
+npm-debug.log*
+*.log
 
-# Tooling / secrets
-.env
-*.local
+# editor / OS
+.DS_Store
+.idea/
+.vscode/
+
+# legacy python (archived reference; keep out of active tooling noise)
+legacy/__pycache__/
+legacy/.ruff_cache/
+legacy/.pytest_cache/
+legacy/venv/
+legacy/.venv/
+__pycache__/
+*.pyc
+.pytest_cache/

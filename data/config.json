@@ -1,25 +1,21 @@
 {
-  "version": "1.0",
-  "tunables": {
-    "hand_size": 7,
-    "featured_per_course": 3,
-    "serve_minimum_food_cards": 3,
-    "max_equipment_per_course": 1,
-    "equipment_counts_toward_minimum": false,
-    "refill_draw": 2,
-    "refill_keep": 1,
-    "final_turns_after_race_end": 1,
-    "deck_mode": "full",
+  "version": "2.0",
+  "rules": {
+    "rounds": 4,
+    "buildFromRound": 2,
+    "handSize": 7,
+    "draftScrap": 1,
+    "draftDraw": 2,
+    "minDishCards": 3,
+    "settingsCount": 3,
     "points": {
-      "card_base": 1,
-      "featured_exact": 5,
-      "category_match": 3,
-      "equipment": 2,
-      "whim_hit": -5,
-      "hand_card_end": -1,
-      "unserved_card": 1,
-      "whim_cap_per_course": null,
-      "sweep_bonus": 0
+      "cardBase": 1,
+      "settingsIndividual": 3,
+      "settingsCategory": 1,
+      "secretPenalty": -5,
+      "feastThreshold": 5,
+      "feastBonus": 2,
+      "handPenalty": -1
     }
   },
   "palette": {
@@ -39,8 +35,8 @@
       "sweet": "#D81B60"
     },
     "special": {
-      "featured_highlight": "#F7DC6F",
-      "whim_face_down": "#6E1423",
+      "settings_highlight": "#F7DC6F",
+      "secret_face_down": "#6E1423",
       "card_back": "#4A3728",
       "table_felt": "#1F3D2B"
     }

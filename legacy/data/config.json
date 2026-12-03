@@ -1,0 +1,48 @@
+{
+  "version": "1.0",
+  "tunables": {
+    "hand_size": 7,
+    "featured_per_course": 3,
+    "serve_minimum_food_cards": 3,
+    "max_equipment_per_course": 1,
+    "equipment_counts_toward_minimum": false,
+    "refill_draw": 2,
+    "refill_keep": 1,
+    "final_turns_after_race_end": 1,
+    "deck_mode": "full",
+    "points": {
+      "card_base": 1,
+      "featured_exact": 5,
+      "category_match": 3,
+      "equipment": 2,
+      "whim_hit": -5,
+      "hand_card_end": -1,
+      "unserved_card": 1,
+      "whim_cap_per_course": null,
+      "sweep_bonus": 0
+    }
+  },
+  "palette": {
+    "card_types": {
+      "individual": "#F1E4C3",
+      "generalist": "#7B5EA7",
+      "equipment": "#B87333"
+    },
+    "categories": {
+      "meat": "#C0392B",
+      "seafood": "#2980B9",
+      "vegetable": "#27AE60",
+      "fruit": "#E67E22",
+      "dairy": "#F1C40F",
+      "grain_pastry": "#8D6E63",
+      "herb_spice": "#16A085",
+      "sweet": "#D81B60"
+    },
+    "special": {
+      "featured_highlight": "#F7DC6F",
+      "whim_face_down": "#6E1423",
+      "card_back": "#4A3728",
+      "table_felt": "#1F3D2B"
+    }
+  }
+}
