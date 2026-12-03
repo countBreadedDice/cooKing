@@ -387,19 +387,31 @@ function drawPlate(x: number, y: number, w: number, h: number, labelText: string
   const c = new Container();
   c.x = x;
   c.y = y;
-  const cy = h * 0.56;
-  const sh = new Graphics();
-  sh.ellipse(w / 2, cy + h * 0.08, w * 0.5, h * 0.16).fill({ color: 0x000000, alpha: 0.32 });
-  const rim = new Graphics();
-  rim.ellipse(w / 2, cy, w * 0.5, h * 0.34).fill(0xc9c2b0).stroke({ width: 2, color: 0x8c8470 });
+  const r = Math.max(6, Math.min(w, h) * 0.14);
+  const edge = Math.max(5, w * 0.06);
+  const so = Math.max(2, h * 0.06);
+  // outer drop shadow
+  const shadow = new Graphics();
+  shadow.roundRect(so * 0.5, so, w, h, r).fill({ color: 0x000000, alpha: 0.4 });
+  // plate body (white china)
+  const body = new Graphics();
+  body.roundRect(0, 0, w, h, r).fill(0xf7f4ee).stroke({ width: 2, color: 0xbfb9ab });
+  // bevel: top highlight + bottom shadow
+  const bevel = new Graphics();
+  bevel.roundRect(2, 2, w - 4, h - 4, r * 0.92).stroke({ width: 1, color: 0xffffff, alpha: 0.7 });
+  bevel.roundRect(2, 5, w - 4, h - 9, r * 0.9).stroke({ width: 1, color: 0x000000, alpha: 0.12 });
+  // inner well (the :before ring + soft inner shadow)
+  const wx = edge, wy = edge, ww = w - 2 * edge, wh = h - 2 * edge;
   const well = new Graphics();
-  well.ellipse(w / 2, cy, w * 0.4, h * 0.27).fill(0xefe9da).stroke({ width: 1, color: 0xd8d2c2 });
-  const t = new Text({ text: labelText, style: { fill: "#6b6450", fontSize: Math.max(12, h * 0.12), fontFamily: FONT, fontStyle: "italic", fontWeight: "700" } });
+  well.roundRect(wx, wy, ww, wh, r * 0.7).fill(0xffffff).stroke({ width: 2, color: 0xffffff });
+  well.roundRect(wx + 1, wy + 1, ww - 2, wh - 2, r * 0.6).stroke({ width: 1, color: 0x000000, alpha: 0.08 });
+  // course label
+  const t = new Text({ text: labelText, style: { fill: "#6b6450", fontSize: Math.max(11, h * 0.1), fontFamily: FONT, fontStyle: "italic", fontWeight: "700" } });
   t.anchor.set(0.5);
   t.x = w / 2;
-  t.y = h * 0.15;
-  c.addChild(sh, rim, well, t);
-  (c as any).well = { x: x + w / 2, y: y + cy };
+  t.y = h * 0.13;
+  c.addChild(shadow, body, bevel, well, t);
+  (c as any).well = { x: x + w / 2, y: y + h * 0.56 };
   return c;
 }
 
@@ -466,9 +478,14 @@ function renderMeal(v: GV, top: number, mobile: boolean, maxRightX = W, showOpp 
 }
 
 function renderOpponents(v: GV, top: number, height: number) {
-  const opps = v.players.filter((p) => p.pid !== v.current);
-  if (opps.length === 0 || height < 60) return;
-  root.addChild(label(20, top - 16, "Other players:", 13, "#cfcfcf"));
+  // Only show opponents who already have 2+ dishes on the table.
+  const opps = v.players.filter((p) => p.pid !== v.current && p.dishes.length >= 2);
+  root.addChild(label(20, top - 16, "Other players (2+ dishes ready):", 13, "#cfcfcf"));
+  if (opps.length === 0) {
+    root.addChild(label(20, top + 4, "— none ready yet", 12, "#8a8a8a"));
+    return;
+  }
+  if (height < 60) return;
   const colW = (W - 40) / opps.length;
   opps.forEach((p, i) => {
     const cx = 20 + i * colW;
