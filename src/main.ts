@@ -56,6 +56,22 @@ let lastHandRects: { instId: string; x: number; y: number; w: number; h: number 
 // which seats are driven by the heuristic AI (true = CPU chef). Default all human
 // (classic hotseat); tap a seat on the start screen to make it a CPU chef.
 let playerAI: boolean[] = [false, false, false, false, false, false, false, false];
+// Optional per-seat custom names. null = use the default ("Player N" / "CPU N"),
+// numbered within their type so seats read Player 1, Player 2, CPU 1, CPU 2, …
+let playerNames: (string | null)[] = [null, null, null, null, null, null, null, null];
+
+// Default name for seat i: humans -> "Player N", CPUs -> "CPU N", numbered per type.
+function seatDefaultName(i: number): string {
+  let p = 0, c = 0;
+  for (let k = 0; k <= i; k++) playerAI[k] ? c++ : p++;
+  return playerAI[i] ? `CPU ${c}` : `Player ${p}`;
+}
+
+// Effective name for seat i (custom if set, else the default).
+function seatName(i: number): string {
+  const n = playerNames[i];
+  return n && n.trim() ? n.trim() : seatDefaultName(i);
+}
 // when it is a CPU seat's turn we auto-play it with a short "thinking" beat
 let aiThinking = false;
 let aiStatus = "";
@@ -496,14 +512,16 @@ function renderStart() {
   const row = new Container();
   for (let n = 2; n <= 8; n++) {
     row.addChild(button(startX + (n - 2) * step, 146, bw, bh, String(n), () => {
+      // keep custom names for seats that persist; default any new seats
+      playerNames = playerNames.slice(0, n).concat(Array(Math.max(0, n - playerNames.length)).fill(null));
       numPlayers = n;
       renderStart();
     }, { fill: n === numPlayers ? "#b87333" : "#2e7d52" }));
   }
   root.addChild(row);
 
-  // 2) Per-seat You / CPU toggle — one for every seat. Tap to flip it.
-  root.addChild(label(W / 2, 232, "Tap a seat to make it a CPU chef (otherwise it's you):", 14, "#cfcfcf", "center"));
+  // 2) Per-seat You / CPU toggle + renameable name — one block for every seat.
+  root.addChild(label(W / 2, 232, "Tap a seat to make it a CPU chef; tap the name to rename it:", 14, "#cfcfcf", "center"));
   const tw = Math.min(140, (W - 60) / numPlayers);
   const gap = 8;
   const totW = numPlayers * tw + (numPlayers - 1) * gap;
@@ -519,16 +537,39 @@ function renderStart() {
         `Seat ${i + 1}: ${isAI ? "CPU" : "You"}`,
         () => {
           playerAI[i] = !playerAI[i];
+          // a custom name that matches the *old* default is just regenerated;
+          // any genuinely custom name is kept across the toggle.
+          const d = seatDefaultName(i);
+          if (playerNames[i] && playerNames[i]!.trim() === d) playerNames[i] = null;
           renderStart();
         },
         { fill: isAI ? "#2f6f9b" : "#2e7d52" },
+      ),
+    );
+    // clickable name chip — opens a prompt to rename this seat (empty = default)
+    root.addChild(
+      button(
+        tx + i * (tw + gap),
+        312,
+        tw,
+        34,
+        seatName(i),
+        () => {
+          const cur = seatName(i);
+          const input = window.prompt(`Rename seat ${i + 1} (${playerAI[i] ? "CPU" : "You"}):`, cur);
+          if (input === null) return; // cancelled
+          const trimmed = input.trim();
+          playerNames[i] = trimmed.length ? trimmed : null;
+          renderStart();
+        },
+        { fill: "#1d2b36", ghost: true },
       ),
     );
   }
 
   // 3) Start
   root.addChild(
-    button(W / 2 - 95, 344, 190, 56, "Start cooking", () => startGame(numPlayers), { fill: "#b87333" }),
+    button(W / 2 - 95, 378, 190, 56, "Start cooking", () => startGame(numPlayers), { fill: "#b87333" }),
   );
 
   // 4) Rules reminder
@@ -538,11 +579,11 @@ function renderStart() {
     "secret. If the secret matches your dish at scoring, you lose 5 points.",
     "CPU chefs cook automatically (heuristic AI); you just watch or pass the device.",
   ];
-  rules.forEach((line, i) => root.addChild(label(W / 2, 436 + i * 20, line, 13, "#cfcfcf", "center")));
+  rules.forEach((line, i) => root.addChild(label(W / 2, 470 + i * 20, line, 13, "#cfcfcf", "center")));
 }
 
 function startGame(n: number) {
-  const names = Array.from({ length: n }, (_, i) => (playerAI[i] ? `ChefBot ${i + 1}` : `Player ${i + 1}`));
+  const names = Array.from({ length: n }, (_, i) => seatName(i));
   state = newGame(names, loadCatalog(), loadRules(), 1, playerAI.slice(0, n));
   freshUI();
   clearFx();
