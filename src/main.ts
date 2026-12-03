@@ -46,6 +46,8 @@ let root: Container;
 // Transient animation layer, kept above `root` and never cleared by render() so
 // card-move tweens can play on top of the freshly rebuilt board.
 let fxLayer: Container;
+// Topmost layer for the knife cursor so it floats above everything (board, dialogs).
+let cursorLayer: Container;
 let state: GameState | null = null;
 
 // UI / interaction state (per device session, not part of the game state)
@@ -338,6 +340,47 @@ function clearFx() {
   for (const f of fxItems) f.node.destroy({ children: true });
   fxItems = [];
   if (fxLayer) fxLayer.removeChildren();
+}
+
+// ---------------------------------------------------------------------------
+// Knife cursor: a small chef's knife drawn in-engine, following the pointer on the
+// topmost layer (above board, dialogs, everything). The system cursor is hidden in
+// CSS, so this replaces it entirely. The blade tip is the pivot/hotspot.
+// ---------------------------------------------------------------------------
+let knife: Container;
+let pointerX = -100;
+let pointerY = -100;
+
+function makeKnifeCursor(): Container {
+  const c = new Container();
+  // blade (tip at local 0,0, pointing up)
+  const blade = new Graphics();
+  blade
+    .poly([0, 0, 7, 30, -7, 30])
+    .fill({ color: 0xe6ebf0 })
+    .poly([0, 2, 4, 28, -4, 28])
+    .fill({ color: 0xffffff, alpha: 0.55 }); // shine down the middle
+  // bolster (metal collar)
+  const bolster = new Graphics();
+  bolster.roundRect(-7, 30, 14, 5, 2).fill({ color: 0x9aa3ad });
+  // handle
+  const handle = new Graphics();
+  handle.roundRect(-6, 35, 12, 24, 5).fill({ color: 0x4a2f1c }).stroke({ width: 1, color: 0x2a1a10 });
+  // soft drop shadow
+  const shadow = new Graphics();
+  shadow.poly([0, 0, 7, 30, -7, 30]).fill({ color: 0x000000, alpha: 0.25 });
+  shadow.x = 2;
+  shadow.y = 3;
+  c.addChild(shadow, handle, bolster, blade);
+  return c;
+}
+
+function updateKnife() {
+  if (!knife) return;
+  knife.x = pointerX;
+  knife.y = pointerY;
+  // gentle tilt so it reads as a held knife rather than a static icon
+  knife.rotation = -0.32;
 }
 
 // Dark face + soft hue glow + a pulse, with particles and flowing lines clipped
@@ -1608,6 +1651,21 @@ async function boot() {
   app.stage.addChild(root);
   fxLayer = new Container();
   app.stage.addChild(fxLayer);
+  // topmost cursor layer (knife) — above board, dialogs, and fx
+  cursorLayer = new Container();
+  app.stage.addChild(cursorLayer);
+  knife = makeKnifeCursor();
+  cursorLayer.addChild(knife);
+  // track the pointer (in canvas/css pixels) so the knife can follow it
+  host.addEventListener("pointermove", (e) => {
+    const r = host.getBoundingClientRect();
+    pointerX = e.clientX - r.left;
+    pointerY = e.clientY - r.top;
+  });
+  host.addEventListener("pointerleave", () => {
+    pointerX = -100;
+    pointerY = -100;
+  });
   // The ticker runs continuously so the Pixi v8 EventSystem keeps its hit-test
   // boundary in sync with the scene (stopping the ticker leaves clicks dead after
   // the first re-render). The per-frame cost is now cheap because the heavy gradient
@@ -1618,6 +1676,7 @@ async function boot() {
     const t = performance.now();
     for (const a of cards) animateCard(a, t);
     tickFx(t);
+    updateKnife();
   });
   window.addEventListener("resize", () => render());
   window.addEventListener("keydown", (e) => {
