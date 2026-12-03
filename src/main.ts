@@ -5,7 +5,7 @@
  * shows a "pass the device" gate between turns, so no player sees another hand.
  * All game colors come from data/config.json (via theme.ts).
  */
-import { Application, Container, Graphics, Text, Assets, Texture, Sprite } from "pixi.js";
+import { Application, Container, Graphics, Text } from "pixi.js";
 import {
   newGame,
   view,
@@ -29,11 +29,6 @@ let app: Application;
 let root: Container;
 let state: GameState | null = null;
 
-// Optional real card art. If PNGs exist in public/assets/ they are used;
-// otherwise the game falls back to the vector card rendering below. Drop in
-// `card-back.png` and `cat-<category>.png` (meat, seafood, ...) to use real art.
-let textures: Record<string, Texture | null> = {};
-
 // UI / interaction state (per device session, not part of the game state)
 type Screen = "start" | "game" | "verdict";
 let screen: Screen = "start";
@@ -50,25 +45,6 @@ let secretInstId: string | null = null;
 
 function hex(s: string): number {
   return parseInt(s.replace("#", ""), 16);
-}
-
-// Load optional real card art; never throws — missing files fall back to vector.
-async function loadAssets() {
-  const keys = ["back", ...Object.keys(COLORS.category)];
-  await Promise.all(
-    keys.map(async (k) => {
-      const file = k === "back" ? "card-back" : "cat-" + k;
-      for (const ext of [".png", ".jpg", ".jpeg", ".webp", ".gif"]) {
-        try {
-          textures[k] = await Assets.load(`/assets/${file}${ext}`);
-          return;
-        } catch {
-          /* try next extension, then fall through to null */
-        }
-      }
-      textures[k] = null;
-    }),
-  );
 }
 
 function freshUI() {
@@ -126,44 +102,144 @@ function button(
   return c;
 }
 
-const CARD_FACE = "#f7f3e8"; // parchment
-const CARD_INK = "#2a2118"; // dark ink for names
+// Neon playing-card style (dark face + hue-tinted glow). Hue comes from the
+// card's category color so "keep hue for color codes" is preserved.
+const CARD_FACE = 0x0f1216; // dark card face
+const CARD_FACE_EDGE = 0x2a2f3a;
 
-// Ornate face-down back (or a real image if present in public/assets).
-function drawBackFace(x: number, y: number, w: number, h: number, onClick?: () => void) {
+interface Particle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  size: number;
+  alpha: number;
+}
+interface AnimCard {
+  glow: Graphics;
+  linesG: Graphics;
+  particlesG: Graphics;
+  color: number;
+  phase: number;
+  particles: Particle[];
+  w: number;
+  h: number;
+  hover: boolean;
+  flash: number;
+}
+let cards: AnimCard[] = [];
+
+// Dark face + soft hue glow + a pulse, with particles and flowing lines clipped
+// to the card. Registered so the ticker can animate it.
+function makeNeonCard(x: number, y: number, w: number, h: number, color: number, opts: { onClick?: () => void } = {}) {
   const c = new Container();
   c.x = x;
   c.y = y;
-  if (textures.back) {
-    const s = new Sprite(textures.back);
-    s.width = w;
-    s.height = h;
-    c.addChild(s);
-  } else {
-    const g = new Graphics();
-    g.roundRect(0, 0, w, h, 8).fill(hex(COLORS.special.card_back));
-    // simple lattice to read as a "real" card back
-    g.stroke({ width: 1, color: hex("#caa45a"), alpha: 0.5 });
-    for (let i = -h; i < w; i += 10) {
-      g.moveTo(Math.max(0, i), Math.max(0, -i));
-      g.lineTo(Math.min(w, i + h), Math.min(h, w - i));
-    }
-    const frame = new Graphics();
-    frame.roundRect(3, 3, w - 6, h - 6, 6).stroke({ width: 2, color: hex("#caa45a") });
-    const t = new Text({ text: "cooKING", style: { fill: "#cbb88a", fontSize: Math.max(9, h * 0.16), fontFamily: "system-ui", fontStyle: "italic", fontWeight: "700" } });
-    t.anchor.set(0.5);
-    t.x = w / 2;
-    t.y = h / 2;
-    c.addChild(g, frame, t);
-  }
+
+  const face = new Graphics();
+  face.roundRect(0, 0, w, h, 10).fill({ color: CARD_FACE }).stroke({ width: 1, color: CARD_FACE_EDGE });
+  const glow = new Graphics();
+  glow.roundRect(0, 0, w, h, 10).stroke({ width: 8, color, alpha: 0.3 });
   const border = new Graphics();
-  border.roundRect(0, 0, w, h, 8).stroke({ width: 2, color: hex("#0c1f15") });
-  c.addChild(border);
-  if (onClick) {
+  border.roundRect(0, 0, w, h, 10).stroke({ width: 2, color, alpha: 1 });
+  const linesG = new Graphics();
+  const particlesG = new Graphics();
+  const maskG = new Graphics();
+  maskG.roundRect(0, 0, w, h, 10).fill(0xffffff);
+
+  c.addChild(face, glow, linesG, particlesG, maskG, border);
+  linesG.mask = maskG;
+  particlesG.mask = maskG;
+
+  const a: AnimCard = {
+    glow,
+    linesG,
+    particlesG,
+    color,
+    phase: Math.random() * Math.PI * 2,
+    particles: [],
+    w,
+    h,
+    hover: false,
+    flash: 0,
+  };
+  for (let i = 0; i < 10; i++) {
+    a.particles.push({
+      x: Math.random() * w,
+      y: Math.random() * h,
+      vx: (Math.random() - 0.5) * 0.5,
+      vy: (Math.random() - 0.5) * 0.5,
+      size: Math.random() * 1.8 + 0.6,
+      alpha: Math.random() * 0.4 + 0.1,
+    });
+  }
+  cards.push(a);
+
+  if (opts.onClick) {
     c.eventMode = "static";
     c.cursor = "pointer";
-    c.on("pointertap", onClick);
+    c.on("pointerover", () => (a.hover = true));
+    c.on("pointerout", () => (a.hover = false));
+    c.on("pointertap", () => {
+      a.flash = 0.9;
+      opts.onClick!();
+    });
   }
+  return c;
+}
+
+function animateCard(a: AnimCard, t: number) {
+  const pulse = 0.22 + 0.12 * Math.sin(t * 0.003 + a.phase);
+  a.glow.alpha = Math.min(1, pulse * (a.hover ? 1.9 : 1) + a.flash);
+  if (a.flash > 0.001) a.flash *= 0.9;
+  else a.flash = 0;
+
+  a.particlesG.clear();
+  for (const p of a.particles) {
+    p.x += p.vx;
+    p.y += p.vy;
+    if (p.x < 0) p.x += a.w;
+    if (p.x > a.w) p.x -= a.w;
+    if (p.y < 0) p.y += a.h;
+    if (p.y > a.h) p.y -= a.h;
+    a.particlesG.circle(p.x, p.y, p.size).fill({ color: 0xffffff, alpha: p.alpha });
+  }
+
+  a.linesG.clear();
+  for (let l = 0; l < 2; l++) {
+    const baseY = a.h * (0.32 + l * 0.26);
+    a.linesG.moveTo(0, baseY);
+    const steps = 6;
+    for (let i = 1; i <= steps; i++) {
+      const px = (i / steps) * a.w;
+      const py = baseY + Math.sin(t * 0.002 + a.phase + i * 0.7 + l) * 7;
+      a.linesG.lineTo(px, py);
+    }
+  }
+  a.linesG.stroke({ width: 1.2, color: a.color, alpha: 0.18 });
+}
+
+// Uniform face-down back (identity hidden until scoring). Neon cyan so it reads
+// as "a secret card" but never reveals which.
+function drawBackFace(x: number, y: number, w: number, h: number, onClick?: () => void) {
+  const c = makeNeonCard(x, y, w, h, 0x00ccff, { onClick });
+  const content = new Container();
+  const d = new Graphics();
+  d.moveTo(w / 2, h * 0.26)
+    .lineTo(w * 0.64, h / 2)
+    .lineTo(w / 2, h * 0.74)
+    .lineTo(w * 0.36, h / 2)
+    .closePath()
+    .stroke({ width: 1.5, color: 0x00ccff, alpha: 0.6 });
+  const t = new Text({
+    text: "cooKING",
+    style: { fill: "#7fe9ff", fontSize: Math.max(10, h * 0.18), fontFamily: "system-ui", fontStyle: "italic", fontWeight: "700" },
+  });
+  t.anchor.set(0.5);
+  t.x = w / 2;
+  t.y = h / 2;
+  content.addChild(d, t);
+  c.addChild(content);
   return c;
 }
 
@@ -181,76 +257,55 @@ function drawCardFace(
   if (opts.back) return drawBackFace(x, y, w, h, opts.onClick);
 
   const card = catalog[cardId];
-  const typeColor = COLORS.type[card.type] ?? "#cccccc";
   const cat = card.categories[0];
   const catColor = (cat && COLORS.category[cat]) || "#999999";
+  const catColorNum = hex(catColor);
   const catInitial = (cat ? cat[0] : "?").toUpperCase();
 
-  const c = new Container();
-  c.x = x;
-  c.y = y;
-
-  // face: parchment with a colored type border (the "suit color" edge)
-  const g = new Graphics();
-  g.roundRect(0, 0, w, h, 8).fill(hex(CARD_FACE)).stroke({ width: 3, color: hex(typeColor) });
-  c.addChild(g);
+  const c = makeNeonCard(x, y, w, h, catColorNum, { onClick: opts.onClick });
+  const content = new Container();
 
   // corner index (top-left): suit initial + short name — like a real card rank
   const shortName = card.name.split(" ")[0];
-  const suit = new Text({ text: catInitial, style: { fill: catColor, fontSize: Math.max(11, Math.min(18, h * 0.32)), fontFamily: "system-ui", fontWeight: "800" } });
-  suit.x = 6;
-  suit.y = 4;
-  const nm = new Text({ text: shortName, style: { fill: CARD_INK, fontSize: Math.max(8, Math.min(11, h * 0.16)), fontFamily: "system-ui", fontWeight: "700" } });
-  nm.x = 6;
-  nm.y = 4 + suit.height + 1;
-  c.addChild(suit, nm);
+  const suit = new Text({ text: catInitial, style: { fill: catColor, fontSize: Math.max(12, Math.min(20, h * 0.34)), fontFamily: "system-ui", fontWeight: "800" } });
+  suit.x = 7;
+  suit.y = 5;
+  const nm = new Text({ text: shortName, style: { fill: "#cfd2da", fontSize: Math.max(8, Math.min(11, h * 0.16)), fontFamily: "system-ui", fontWeight: "700" } });
+  nm.x = 7;
+  nm.y = 5 + suit.height + 1;
+  content.addChild(suit, nm);
 
   // center suit pip (skip on tiny cards to avoid crowding the name)
   if (h >= 46) {
-    const pip = Math.min(w, h) * 0.46;
-    const py = h * 0.42;
-    if (textures[cat]) {
-      const s = new Sprite(textures[cat]!);
-      s.anchor.set(0.5);
-      s.width = pip;
-      s.height = pip;
-      s.x = w / 2;
-      s.y = py;
-      s.tint = hex(catColor);
-      c.addChild(s);
-    } else {
-      const circ = new Graphics();
-      circ.circle(w / 2, py, pip / 2).fill(hex(catColor));
-      const ini = new Text({ text: catInitial, style: { fill: "#ffffff", fontSize: pip * 0.6, fontFamily: "system-ui", fontWeight: "800" } });
-      ini.anchor.set(0.5);
-      ini.x = w / 2;
-      ini.y = py;
-      c.addChild(circ, ini);
-    }
+    const pip = Math.min(w, h) * 0.42;
+    const py = h * 0.4;
+    const circ = new Graphics();
+    circ.circle(w / 2, py, pip / 2).stroke({ width: 2.5, color: catColorNum });
+    const ini = new Text({ text: catInitial, style: { fill: catColor, fontSize: pip * 0.55, fontFamily: "system-ui", fontWeight: "800" } });
+    ini.anchor.set(0.5);
+    ini.x = w / 2;
+    ini.y = py;
+    content.addChild(circ, ini);
   }
 
   // full name anchored to the BOTTOM so it can never overlap the top index
   const nameFs = Math.max(9, Math.min(14, w * 0.13, h * 0.22));
   const name = new Text({
     text: card.name,
-    style: { fill: CARD_INK, fontSize: nameFs, fontFamily: "system-ui", fontWeight: "700", wordWrap: true, wordWrapWidth: w - 10, align: "center" },
+    style: { fill: "#eef0f4", fontSize: nameFs, fontFamily: "system-ui", fontWeight: "700", wordWrap: true, wordWrapWidth: w - 10, align: "center" },
   });
   name.anchor.set(0.5, 1);
   name.x = w / 2;
-  name.y = h - 5;
-  c.addChild(name);
+  name.y = h - 6;
+  content.addChild(name);
 
   if (opts.outline) {
     const o = new Graphics();
-    o.roundRect(0, 0, w, h, 8).stroke({ width: 3, color: hex(opts.outline) });
-    c.addChild(o);
+    o.roundRect(0, 0, w, h, 10).stroke({ width: 3, color: hex(opts.outline) });
+    content.addChild(o);
   }
 
-  if (opts.onClick) {
-    g.eventMode = "static";
-    g.cursor = "pointer";
-    g.on("pointertap", opts.onClick);
-  }
+  c.addChild(content);
   return c;
 }
 
@@ -514,6 +569,7 @@ function renderVerdict() {
 // Render dispatcher
 // ---------------------------------------------------------------------------
 function render() {
+  cards.length = 0; // ticker only animates cards from the current screen
   if (screen === "start") return renderStart();
   if (screen === "verdict") return renderVerdict();
   if (passGate) return renderPassGate();
@@ -527,7 +583,10 @@ async function boot() {
   host.appendChild(app.canvas);
   root = new Container();
   app.stage.addChild(root);
-  await loadAssets();
+  app.ticker.add(() => {
+    const t = performance.now();
+    for (const a of cards) animateCard(a, t);
+  });
   render();
 }
 
