@@ -14,6 +14,7 @@ import {
   startBuild,
   endTurn,
   canBuild,
+  canDraft,
   scoreGame,
   aiChooseDraftScrap,
   aiChooseBuild,
@@ -806,6 +807,24 @@ function renderHand(v: GV, labelY: number, cardH: number) {
   });
 }
 
+// Same layout as renderHand but every card is a uniform face-down back — used when
+// a CPU seat's turn is on screen so the human can watch the board without learning
+// which cards the CPU is holding (hidden info stays hidden).
+function renderHiddenHand(count: number, labelY: number, cardH: number) {
+  root.addChild(label(20, labelY, `CPU hand — hidden (${count} card${count === 1 ? "" : "s"})`, 14, "#9fb4c8"));
+  if (count === 0) return;
+  const gap = 8;
+  const avail = W - 40;
+  const step = Math.min(HAND_W + gap, avail / Math.max(1, count));
+  const cw = Math.min(HAND_W, step - gap);
+  const ch = cardH;
+  const handY = labelY + 18;
+  for (let i = 0; i < count; i++) {
+    const x = 20 + i * step;
+    root.addChild(drawCardFace(x, handY, cw, ch, "", state!.catalog as any, { back: true }));
+  }
+}
+
 function renderTabs(top: number) {
   const tabs: Tab[] = ["hand", "meal", "table", "build"];
   const names: Record<Tab, string> = { hand: "Hand", meal: "Meal", table: "Table", build: "Build" };
@@ -870,6 +889,26 @@ function renderGame() {
     renderHand(v, H - HAND_H - 26, HAND_H);
     renderPhase(v);
   }
+  drawServeToast();
+}
+
+// Show the whole board while a CPU seat takes its turn, but keep the CPU's hand as
+// face-down backs (no info leak) and skip the interactive action buttons. This lets
+// the human watch dishes get plated on the meal view and the deck/opponents update.
+function renderGameForAI() {
+  clear();
+  drawBackdrop();
+  const v = view(state!, state!.current);
+  const p = state!.players[state!.current];
+  const mobile = W < 820;
+
+  // centre status banner (the header's left/right slots are already taken)
+  root.addChild(label(W / 2, 14, `${p.name} is cooking…`, 18, "#f7dc6f", "center"));
+  root.addChild(label(W / 2, 38, aiStatus, 13, "#f5f5f5", "center"));
+
+  renderHeader(v);
+  renderMeal(v, mobile ? 64 : 0, mobile, W, true);
+  renderHiddenHand(p.hand.length, H - HAND_H - 26, HAND_H);
   drawServeToast();
 }
 
@@ -1093,18 +1132,16 @@ function beginTurn() {
   }
 }
 
-// The CPU seat plays its whole turn: draft, then (from round 2) build, then end.
+// The CPU seat plays its whole turn: draft (if it can), then (from round 2) build, then end.
 function stepAI() {
   const s = state!;
   const pid = s.current;
-  if (s.action === "none") {
+  if (s.action === "none" && canDraft(s)) {
     applyDraft(s, aiChooseDraftScrap(s, pid));
     aiStatus = `${s.players[pid].name} scrapped a card · drew 2`;
-    render();
-    setTimeout(afterAIBuild, 800);
-    return;
   }
-  afterAIBuild();
+  render();
+  setTimeout(afterAIBuild, 800);
 }
 
 function afterAIBuild() {
@@ -1132,19 +1169,6 @@ function finishAITurn() {
   endTurn(s);
   beginTurn();
 }
-
-// Shown while a CPU seat is taking its turn, instead of the full game board.
-function renderAITurn() {
-  clear();
-  drawBackdrop();
-  const s = state!;
-  const p = s.players[s.current];
-  root.addChild(label(W / 2, H / 2 - 50, `${p.name} is cooking…`, 30, "#f7dc6f", "center"));
-  root.addChild(label(W / 2, H / 2, aiStatus, 18, "#f5f5f5", "center"));
-  root.addChild(label(W / 2, H / 2 + 36, `Round ${s.round} / ${s.rules.rounds}`, 14, "#cfcfcf", "center"));
-  drawServeToast();
-}
-
 
 // ---------------------------------------------------------------------------
 // Verdict screen
@@ -1187,7 +1211,7 @@ function render() {
   if (screen === "start") r = renderStart();
   else if (screen === "verdict") r = renderVerdict();
   else if (passGate) r = renderPassGate();
-  else if (aiThinking) r = renderAITurn();
+  else if (aiThinking) r = renderGameForAI();
   else r = renderGame();
   // Present the new scene immediately. The animation ticker is usually stopped
   // when idle, so without this the freshly built scene wouldn't show until the
