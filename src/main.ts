@@ -481,10 +481,10 @@ function drawChipBadge(chip: ChipLike, w: number, h: number): Container {
   return strip;
 }
 
-// A round porcelain plate: a soft offset cast shadow so it reads as lifted off
-// the felt, a recessed inner well with bottom shading, a raised rim highlight,
-// and a glossy top-left sheen. When `chip` is supplied, the dish's theme chip is
-// shown as a badge pinned to the bottom of the plate.
+// A round ceramic dinner plate (mirrors the CSS reference): a warm cast shadow,
+// a white→grey body gradient with a gold + navy rim trim, a recessed inner well
+// with radial light and a lip shadow, and a rotated porcelain glaze sheen. When
+// `chip` is supplied, the dish's theme chip is shown as a badge below the plate.
 function drawPlate(
   x: number,
   y: number,
@@ -499,38 +499,57 @@ function drawPlate(
   c.y = y;
   const rx = w / 2 - 1;
   const ry = h / 2 - 1;
+  const cxm = w / 2;
+  const cym = h / 2;
+  const k = Math.min(w, h); // scale reference for trim widths
 
-  // Cast shadow — offset downward + soft, so the plate feels lifted off the table.
+  // Cast shadow — warm, lifted off the table (ambient + tight contact).
   const shadow = new Graphics();
-  softDisc(shadow, w / 2, h * 0.72, w * 0.48, h * 0.4, 0x000000, 0.5, 18);
+  softDisc(shadow, cxm, h * 0.74, rx * 0.98, ry * 0.9, 0x2d261c, 0.22, 18);
+  softDisc(shadow, cxm, h * 0.66, rx * 0.9, ry * 0.8, 0x2d261c, 0.18, 14);
 
-  // Round porcelain body (ellipse = a proper round plate)
+  // Body — white→grey ceramic gradient (bright top-left, soft grey bottom-right).
   const body = new Graphics();
-  body.ellipse(w / 2, h / 2, rx, ry).fill(0xf4efe6).stroke({ width: 1.5, color: 0xd8d0c2 });
+  body.ellipse(cxm, cym, rx, ry).fill(0xf4f3ef);
+  softDisc(body, w * 0.32, h * 0.3, rx * 0.95, ry * 0.95, 0xffffff, 0.5, 12);
+  softDisc(body, w * 0.7, h * 0.72, rx * 0.95, ry * 0.95, 0xe3e0d8, 0.4, 12);
 
-  // Recessed inner well (the food sits here)
+  // Body curvature highlights (inset rim glow top-left, curvature shadow bottom-right).
+  const rimHi = new Graphics();
+  softDisc(rimHi, w * 0.27, h * 0.25, w * 0.2, h * 0.18, 0xffffff, 0.4, 8);
+  softDisc(rimHi, w * 0.73, h * 0.75, w * 0.2, h * 0.18, 0xafa89b, 0.3, 8);
+
+  // Recessed inner well (the food sits here).
+  const wr = { x: w * 0.32, y: h * 0.28 };
   const well = new Graphics();
-  well.ellipse(w / 2, h * 0.5, w * 0.32, h * 0.28)
-    .fill(0xece6da)
-    .stroke({ width: 1.5, color: 0xcfc6b5, alpha: 0.9 });
-  // inner shading at the bottom of the well for depth
-  const innerShade = new Graphics();
-  softDisc(innerShade, w / 2, h * 0.62, w * 0.28, h * 0.12, 0x000000, 0.07, 8);
+  well.ellipse(cxm, cym, wr.x, wr.y).fill(0xf3f1ec);
+  // radial light at ~35%,35% + inner lip shadow (top-left) + inner highlight (bottom-right)
+  softDisc(well, cxm - wr.x * 0.32, cym - wr.y * 0.32, wr.x * 0.85, wr.y * 0.85, 0xfdfcfa, 0.6, 12);
+  softDisc(well, cxm - wr.x * 0.5, cym - wr.y * 0.5, wr.x * 0.7, wr.y * 0.7, 0x9b9488, 0.3, 10);
+  softDisc(well, cxm + wr.x * 0.5, cym + wr.y * 0.5, wr.x * 0.7, wr.y * 0.7, 0xffffff, 0.5, 10);
 
-  // Raised rim highlight near the edge
+  // Porcelain glaze sheen — a rotated elliptical highlight near the top-left of the well.
+  const sheen = new Graphics();
+  softDisc(sheen, 0, 0, w * 0.14, h * 0.07, 0xffffff, 0.6, 8);
+  sheen.x = cxm - wr.x * 0.4;
+  sheen.y = cym - wr.y * 0.4;
+  sheen.rotation = -32 * Math.PI / 180;
+
+  // Gold + navy rim trim (decorative band just inside the edge).
+  const trimInset = k * 0.05;
+  const goldR = rx - trimInset;
+  const navyR = goldR + k * 0.012;
   const rim = new Graphics();
-  rim.ellipse(w / 2, h / 2, rx * 0.94, ry * 0.94).stroke({ width: 2, color: 0xffffff, alpha: 0.6 });
-
-  // Glossy top-left highlight
-  const gloss = new Graphics();
-  softDisc(gloss, w * 0.34, h * 0.24, w * 0.24, h * 0.14, 0xffffff, 0.5, 10);
+  rim.ellipse(cxm, cym, navyR, navyR * (ry / rx)).stroke({ width: Math.max(3, k * 0.016), color: 0x2c3e50, alpha: 0.95 });
+  rim.ellipse(cxm, cym, goldR, goldR * (ry / rx)).stroke({ width: Math.max(1.5, k * 0.006), color: 0xc5a059, alpha: 1 });
+  rim.ellipse(cxm, cym, goldR - Math.max(2, k * 0.006), (goldR - Math.max(2, k * 0.006)) * (ry / rx)).stroke({ width: 1.5, color: 0xffffff, alpha: 0.5 });
 
   // course label (inside the ellipse, near the top)
   const t = new Text({ text: labelText, style: { fill: "#6b6450", fontSize: Math.max(11, Math.min(18, h * 0.1)), fontFamily: FONT, fontStyle: "italic", fontWeight: "700" } });
   t.anchor.set(0.5);
-  t.x = w / 2;
+  t.x = cxm;
   t.y = h * 0.16;
-  c.addChild(shadow, body, well, innerShade, rim, gloss, t);
+  c.addChild(shadow, body, rimHi, well, sheen, rim, t);
 
   // meal-theme chip badge — the dish's theme, shown on the plate
   if (chip && h >= 64) {
@@ -538,10 +557,10 @@ function drawPlate(
   }
 
   if (onClick) {
-    // gold affordance + hint, and wire the click to the filled body (reliable)
+    // neon affordance + hint (cyan reads as "interactive" against the gold/navy trim)
     const hl = new Graphics();
-    hl.ellipse(w / 2, h / 2, rx, ry).stroke({ width: 2, color: 0xf7dc6f, alpha: 0.9 });
-    const hint = new Text({ text: "tap to build", style: { fill: "#caa83a", fontSize: Math.max(9, h * 0.07), fontFamily: FONT, fontStyle: "italic" } });
+    hl.ellipse(w / 2, h / 2, rx, ry).stroke({ width: 2, color: 0x39d0d8, alpha: 0.95 });
+    const hint = new Text({ text: "tap to build", style: { fill: "#aef3f7", fontSize: Math.max(9, h * 0.07), fontFamily: FONT, fontStyle: "italic" } });
     hint.anchor.set(0.5);
     hint.x = w / 2;
     hint.y = h * 0.86;
