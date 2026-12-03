@@ -437,9 +437,10 @@ function renderPassGate() {
 // ---- Plates: the meal sits on plates in the centre of the table ----
 
 // A single theme-chip badge pinned to the bottom of a plate: the chip's category
-// A single theme-chip badge shown under a plate: a dark rounded "tag" with a
-// category-coloured ring, the category icon, and the full ingredient name in
-// bright cream text — sized to stay readable.
+// A single theme-chip badge shown under a plate, styled as a little Post-it /
+// order ticket: yellow paper with a top-to-bottom lighting gradient, an adhesive
+// strip sheen along the top, a curled bottom-right corner shadow, a slight casual
+// tilt, and the category icon + handwritten ingredient name in ink.
 type ChipLike = { ingredientId: string; category: string };
 
 function drawChipBadge(chip: ChipLike, w: number, h: number): Container {
@@ -451,34 +452,52 @@ function drawChipBadge(chip: ChipLike, w: number, h: number): Container {
   const icon = categoryIcon(cat);
   const iconFont = icon === "EQ" ? FONT : EMOJI_FONT;
 
-  const tagH = Math.min(28, Math.max(20, h * 0.18));
-  const padX = 11;
-  const gap = 7;
-  const iconSize = tagH * 0.58;
+  const noteW = Math.max(80, Math.min(w * 0.62, 150));
+  const noteH = Math.max(42, Math.min(noteW * 0.56, 82));
+  const padX = 12;
+  const stripH = Math.max(10, noteH * 0.18);
 
-  // measure the name first so the tag hugs its content
-  const nt = new Text({ text: ingName, style: { fill: "#f3eee2", fontSize: Math.max(12, tagH * 0.5), fontFamily: FONT, fontWeight: "700" } });
-  const tagW = padX * 2 + iconSize + gap + nt.width;
-
+  const note = new Container();
+  // paper
   const g = new Graphics();
-  g.roundRect(0, 0, tagW, tagH, tagH / 2)
-    .fill({ color: 0x13131a, alpha: 0.85 })
-    .stroke({ width: 1.5, color: catColorNum, alpha: 0.9 });
+  g.roundRect(0, 0, noteW, noteH, 4).fill(0xfff176).stroke({ width: 1, color: 0xe9d95e, alpha: 0.9 });
+  // top-to-bottom lighting gradient: lighter at the top, a touch deeper at the bottom
+  softDisc(g, noteW / 2, -noteH * 0.25, noteW * 0.8, noteH * 0.7, 0xfff587, 0.5, 8);
+  softDisc(g, noteW / 2, noteH * 1.15, noteW * 0.8, noteH * 0.55, 0xf3e35e, 0.45, 8);
+  // adhesive strip sheen along the top edge
+  const strip = new Graphics();
+  strip.rect(0, 0, noteW, stripH).fill({ color: 0xe6da52, alpha: 0.35 });
+  strip.moveTo(0, stripH).lineTo(noteW, stripH).stroke({ width: 1, color: 0x000000, alpha: 0.05 });
+  // curled bottom-right corner shadow
+  const curl = new Graphics();
+  softDisc(curl, noteW * 0.8, noteH * 0.94, noteW * 0.4, noteH * 0.16, 0x000000, 0.22, 6);
 
-  const it = new Text({ text: icon, style: { fontSize: iconSize, fontFamily: iconFont, fill: icon === "EQ" ? catColor : undefined } });
+  // content: category icon + handwritten ingredient name (ink on the note)
+  const iconSize = noteH * 0.42;
+  const it = new Text({ text: icon, style: { fontSize: iconSize, fontFamily: iconFont } });
   it.anchor.set(0, 0.5);
   it.x = padX;
-  it.y = tagH / 2;
-
+  it.y = stripH + (noteH - stripH) / 2;
+  const nt = new Text({
+    text: ingName,
+    style: { fill: "#2c2a24", fontSize: Math.max(14, noteH * 0.24), fontFamily: FONT, fontWeight: "700" },
+  });
   nt.anchor.set(0, 0.5);
-  nt.x = padX + iconSize + gap;
-  nt.y = tagH / 2;
+  nt.x = padX + iconSize + 6;
+  nt.y = stripH + (noteH - stripH) / 2;
+  // category-coloured underline, tying the note to its chip's category
+  const accent = new Graphics();
+  accent.moveTo(nt.x, nt.y + noteH * 0.22)
+    .lineTo(nt.x + Math.min(nt.width, noteW - padX * 2 - iconSize - 6), nt.y + noteH * 0.22)
+    .stroke({ width: 2, color: catColorNum, alpha: 0.7 });
 
-  const strip = new Container();
-  strip.addChild(g, it, nt);
-  strip.x = (w - tagW) / 2;
-  strip.y = h + 5;
-  return strip;
+  note.addChild(g, strip, curl, it, nt, accent);
+  // centre under the plate and give it a slight casual tilt
+  note.pivot.set(noteW / 2, noteH / 2);
+  note.x = w / 2;
+  note.y = h + 6 + noteH / 2;
+  note.rotation = -2 * Math.PI / 180;
+  return note;
 }
 
 // A round ceramic dinner plate (mirrors the CSS reference): a warm cast shadow,
