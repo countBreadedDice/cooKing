@@ -659,7 +659,10 @@ function renderTutorial() {
 
 function startGame(n: number) {
   const names = Array.from({ length: n }, (_, i) => seatName(i));
-  state = newGame(names, loadCatalog(), loadRules(), 1, playerAI.slice(0, n));
+  // random seed so the 30-chip pool is drawn differently each game (engine stays
+  // pure/seeded — we only pick the seed here at setup time).
+  const seed = Math.floor(Math.random() * 0x7fffffff) || 1;
+  state = newGame(names, loadCatalog(), loadRules(), seed, playerAI.slice(0, n));
   freshUI();
   clearFx();
   activeTab = "hand";
