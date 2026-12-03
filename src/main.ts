@@ -20,7 +20,7 @@ import {
   type GameState,
   type Course,
 } from "./engine";
-import { COLORS, contrast } from "./theme";
+import { COLORS, contrast, categoryIcon } from "./theme";
 
 const W = 960;
 const H = 640;
@@ -106,6 +106,14 @@ function button(
 // card's category color so "keep hue for color codes" is preserved.
 const CARD_FACE = 0x0f1216; // dark card face
 const CARD_FACE_EDGE = 0x2a2f3a;
+
+// Card sizes. Real playing cards are ~2.5"×3.5" (ratio ≈ 1.4, taller than wide).
+const HAND_W = 100;
+const HAND_H = 140; // ratio 1.4
+const SET_W = 84;
+const SET_H = 118; // ratio 1.40
+const DISH_W = 50;
+const DISH_H = 70; // ratio 1.40
 
 interface Particle {
   x: number;
@@ -275,17 +283,17 @@ function drawCardFace(
   nm.y = 5 + suit.height + 1;
   content.addChild(suit, nm);
 
-  // center suit pip (skip on tiny cards to avoid crowding the name)
+  // center icon — the category's food symbol, in a neon ring (skip on tiny cards)
   if (h >= 46) {
-    const pip = Math.min(w, h) * 0.42;
+    const iconSize = Math.min(w, h) * 0.5;
     const py = h * 0.4;
-    const circ = new Graphics();
-    circ.circle(w / 2, py, pip / 2).stroke({ width: 2.5, color: catColorNum });
-    const ini = new Text({ text: catInitial, style: { fill: catColor, fontSize: pip * 0.55, fontFamily: "system-ui", fontWeight: "800" } });
-    ini.anchor.set(0.5);
-    ini.x = w / 2;
-    ini.y = py;
-    content.addChild(circ, ini);
+    const ring = new Graphics();
+    ring.circle(w / 2, py, iconSize * 0.62).stroke({ width: 1.5, color: catColorNum, alpha: 0.5 });
+    const icon = new Text({ text: categoryIcon(cat), style: { fontSize: iconSize, fontFamily: "system-ui" } });
+    icon.anchor.set(0.5);
+    icon.x = w / 2;
+    icon.y = py;
+    content.addChild(ring, icon);
   }
 
   // full name anchored to the BOTTOM so it can never overlap the top index
@@ -371,64 +379,62 @@ function renderGame() {
   root.addChild(label(20, 40, `Round ${v.round} / ${v.rounds}`, 14, "#cfcfcf"));
   root.addChild(label(W - 220, 12, `Deck: ${v.deckCount}   Discard: ${v.discardCount}`, 14, "#cfcfcf"));
 
-  // settings row
-  root.addChild(label(20, 64, "Settings (meal theme):", 14, "#f7dc6f"));
-  v.settings.forEach((c, i) => root.addChild(drawCardFace(20 + i * 92, 84, 84, 70, c.id, s.catalog as any)));
+  // settings row (meal theme) — normal playing-card size
+  root.addChild(label(20, 58, "Settings (meal theme):", 14, "#f7dc6f"));
+  v.settings.forEach((c, i) => root.addChild(drawCardFace(20 + i * (SET_W + 8), 76, SET_W, SET_H, c.id, s.catalog as any)));
 
-  // course zones (public dishes)
-  const zoneY = 168;
-  root.addChild(label(20, zoneY - 4, "Table", 16));
-  COURSES.forEach((course, ci) => {
-    const zx = 20 + ci * 310;
-    root.addChild(label(zx, zoneY + 16, course, 14, "#cfcfcf"));
-    let dy = zoneY + 36;
-    v.players.forEach((p) => {
-      const dish = p.dishes.find((d) => d.course === course);
-      if (!dish) return;
-      root.addChild(label(zx, dy, p.name + ":", 12, "#aaddaa"));
-      dish.cards.forEach((c, k) => {
-        root.addChild(drawCardFace(zx + 4 + k * 46, dy + 14, 42, 34, c.id, s.catalog as any));
+  // table of public dishes (hidden during build to make room for controls)
+  const tableY = 200;
+  if (!buildMode) {
+    root.addChild(label(20, tableY - 4, "Table", 16));
+    COURSES.forEach((course, ci) => {
+      const zx = 20 + ci * 310;
+      root.addChild(label(zx, tableY + 16, course, 14, "#cfcfcf"));
+      let dy = tableY + 36;
+      v.players.forEach((p) => {
+        const dish = p.dishes.find((d) => d.course === course);
+        if (!dish) return;
+        root.addChild(label(zx, dy, p.name + ":", 12, "#aaddaa"));
+        dish.cards.forEach((c, k) => {
+          root.addChild(drawCardFace(zx + 4 + k * (DISH_W + 4), dy + 14, DISH_W, DISH_H, c.id, s.catalog as any));
+        });
+        // face-down secret marker (uniform back — identity hidden until scoring)
+        root.addChild(drawBackFace(zx + 4 + dish.cards.length * (DISH_W + 4) + 4, dy + 14, DISH_W, DISH_H));
+        dy += 78;
       });
-      // face-down secret marker (uniform back — identity hidden until scoring)
-      root.addChild(drawBackFace(zx + 4 + dish.cards.length * 46 + 4, dy + 14, 42, 34));
-      dy += 56;
     });
-  });
+  }
 
-  // instruction / phase
-  const instY = 430;
-  if (v.action === "none") {
+  // instruction / phase area
+  const instY = buildMode ? 200 : 402;
+  if (buildMode) {
+    renderBuildControls(instY);
+  } else if (v.action === "none") {
     root.addChild(label(20, instY, "1) DRAFT — tap one card in your hand to SCRAP (then draw 2).", 16, "#f7dc6f"));
   } else if (v.action === "drafted") {
-    if (!buildMode) {
-      const canAny = v.canBuildCourses.length > 0;
-      root.addChild(label(20, instY, canAny ? "2) BUILD — make a dish, or just end your turn." : "Draft done. End your turn.", 16, "#f7dc6f"));
-      if (canAny) root.addChild(button(20, instY + 24, 150, 44, "Build a dish", () => { buildMode = true; render(); }, { fill: "#b87333" }));
-      root.addChild(button(220, instY + 24, 150, 44, "End turn", () => endTurnNow()));
-    } else {
-      renderBuildControls(instY);
-    }
+    const canAny = v.canBuildCourses.length > 0;
+    root.addChild(label(20, instY, canAny ? "2) BUILD — make a dish, or just end your turn." : "Draft done. End your turn.", 16, "#f7dc6f"));
+    if (canAny) root.addChild(button(20, instY + 24, 150, 44, "Build a dish", () => { buildMode = true; render(); }, { fill: "#b87333" }));
+    root.addChild(button(220, instY + 24, 150, 44, "End turn", () => endTurnNow()));
   } else {
     root.addChild(label(20, instY, "Dish built! End your turn.", 16, "#f7dc6f"));
     root.addChild(button(20, instY + 24, 150, 44, "End turn", () => endTurnNow()));
   }
 
-  // hand (only current player's — privacy)
-  if (!buildMode) {
-    root.addChild(label(20, instY + 80, "Your hand:", 14, "#cfcfcf"));
-  } else {
-    root.addChild(label(20, instY + 80, "Your hand (tap to add to dish / set secret):", 14, "#cfcfcf"));
-  }
-  const handY = instY + 100;
-  const cardW = 92;
+  // hand (only current player's — privacy) — anchored to the bottom, normal card size
+  root.addChild(label(20, H - HAND_H - 26, buildMode ? "Your hand (tap to add to dish / set secret):" : "Your hand:", 14, "#cfcfcf"));
+  const handY = H - HAND_H - 14;
   const gap = 8;
+  const step = Math.min(HAND_W + gap, (W - 40) / Math.max(1, v.hand.length));
+  const cw = Math.min(HAND_W, step - gap);
+  const ch = Math.round(cw * 1.4);
   v.hand.forEach((c, i) => {
-    const x = 20 + i * (cardW + gap);
+    const x = 20 + i * step;
     const isDish = selectedDish.has(c.instId);
     const isSecret = secretInstId === c.instId;
     const outline = isSecret ? "#d81b60" : isDish ? "#4fc3f7" : undefined;
     root.addChild(
-      drawCardFace(x, handY, cardW, 78, c.id, s.catalog as any, {
+      drawCardFace(x, handY, cw, ch, c.id, s.catalog as any, {
         outline,
         onClick: () => onHandClick(c.instId),
       }),

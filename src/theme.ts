@@ -9,6 +9,23 @@ export const COLORS = {
   special: pal.special,
 };
 
+// A relevant food icon per category, drawn as the card's central "suit" symbol.
+// Emoji need no assets and render on every platform; swap for real art later.
+export const CATEGORY_ICON: Record<string, string> = {
+  meat: "🥩",
+  seafood: "🐟",
+  vegetable: "🥦",
+  fruit: "🍎",
+  dairy: "🧀",
+  grain_pastry: "🌾",
+  herb_spice: "🌿",
+  sweet: "🍰",
+};
+
+export function categoryIcon(cat?: string): string {
+  return (cat && CATEGORY_ICON[cat]) || "❔";
+}
+
 export function contrast(hex: string): string {
   const h = hex.replace("#", "");
   const r = parseInt(h.slice(0, 2), 16);
