@@ -20,7 +20,7 @@ import {
   type GameState,
   type Course,
 } from "./engine";
-import { COLORS, contrast, categoryIcon } from "./theme";
+import { COLORS, contrast, categoryIcon, EQUIPMENT_ICON } from "./theme";
 
 let W = 960;
 let H = 640;
@@ -306,10 +306,11 @@ function drawCardFace(
   if (opts.back) return drawBackFace(x, y, w, h, opts.onClick);
 
   const card = catalog[cardId];
+  const isEquip = card.type === "equipment";
   const cat = card.categories[0];
-  const catColor = (cat && COLORS.category[cat]) || "#999999";
+  const catColor = isEquip ? (COLORS.type.equipment || "#b0b6c0") : (cat && COLORS.category[cat]) || "#999999";
   const catColorNum = hex(catColor);
-  const catInitial = (cat ? cat[0] : "?").toUpperCase();
+  const catInitial = isEquip ? "EQ" : (cat ? cat[0] : "?").toUpperCase();
 
   const c = makeNeonCard(x, y, w, h, catColorNum, { onClick: opts.onClick });
   const content = new Container();
@@ -324,17 +325,20 @@ function drawCardFace(
   nm.y = 5 + suit.height + 1;
   content.addChild(suit, nm);
 
-  // center icon — the category's food symbol, in a neon ring (skip on tiny cards)
+  // center icon — the category's food symbol (or equipment utensil), in a neon ring
   if (h >= 46) {
     const iconSize = Math.min(w, h) * 0.5;
     const py = h * 0.4;
     const ring = new Graphics();
     ring.circle(w / 2, py, iconSize * 0.62).stroke({ width: 1.5, color: catColorNum, alpha: 0.5 });
-    const icon = new Text({ text: categoryIcon(cat), style: { fontSize: iconSize, fontFamily: EMOJI_FONT } });
-    icon.anchor.set(0.5);
-    icon.x = w / 2;
-    icon.y = py;
-    content.addChild(ring, icon);
+    const icon = isEquip ? EQUIPMENT_ICON : categoryIcon(cat);
+    // "EQ" is a text badge, not an emoji — render it in the display font
+    const iconFont = icon === "EQ" ? FONT : EMOJI_FONT;
+    const iconText = new Text({ text: icon, style: { fontSize: iconSize, fontFamily: iconFont, fontWeight: "700" } });
+    iconText.anchor.set(0.5);
+    iconText.x = w / 2;
+    iconText.y = py;
+    content.addChild(ring, iconText);
   }
 
   // full name anchored to the BOTTOM so it can never overlap the top index
@@ -412,6 +416,7 @@ function renderPassGate() {
       render();
     }, { fill: "#b87333" }),
   );
+  drawServeToast();
 }
 
 // ---- Plates: the meal sits on plates in the centre of the table ----
@@ -517,7 +522,7 @@ function renderMeal(v: GV, top: number, mobile: boolean, maxRightX = W, showOpp 
       buildStep = "compose";
       buildMode = true;
       activeTab = "build";
-      render();
+      showToast(`Building ${course} dish`);
     } : undefined);
     root.addChild(plate);
     const dish = me.dishes.find((d) => d.course === course);
@@ -661,9 +666,11 @@ function renderGame() {
 function onHandClick(instId: string) {
   const s = state!;
   if (s.action === "none") {
+    const ci = s.players[s.current].hand.find((c) => c.instId === instId);
+    const name = ci ? state!.catalog[ci.cardId].name : "card";
     applyDraft(s, instId);
     freshUI();
-    render();
+    showToast(`Scrapped ${name} · drew 2`);
     return;
   }
   if (s.action === "drafted" && buildMode) {
@@ -742,7 +749,7 @@ function renderBuildArea(v: GV, x: number, y: number, w: number, h: number, mobi
         secretInstId = null;
         pickingSecret = false;
         buildStep = "secret";
-        render();
+        showToast("Dish composed — choose its secret");
       }, { fill: "#e0a85e", enabled: composed }),
     );
     root.addChild(button(bx + 10, dishTop + dishH + 80, 120, 40, "Cancel", () => { freshUI(); render(); }, { ghost: true }));
@@ -800,6 +807,15 @@ function renderBuildArea(v: GV, x: number, y: number, w: number, h: number, mobi
   }
 }
 
+function showToast(text: string, ms = 1600) {
+  serveToast = { text, until: performance.now() + ms };
+  render();
+  setTimeout(() => {
+    serveToast = null;
+    render();
+  }, ms + 50);
+}
+
 function announceDish() {
   const s = state!;
   if (!selectedCourse) return;
@@ -818,12 +834,7 @@ function announceDish() {
   }
   buildError = null;
   freshUI();
-  serveToast = { text: `✦ ${course} served!`, until: performance.now() + 1600 };
-  render();
-  setTimeout(() => {
-    serveToast = null;
-    render();
-  }, 1650);
+  showToast(`✦ ${course} served!`);
 }
 
 function drawServeToast() {
@@ -847,12 +858,15 @@ function endTurnNow() {
   const s = state!;
   endTurn(s);
   if (s.phase === "done") {
+    freshUI();
     screen = "verdict";
-  } else {
-    passGate = true;
+    render();
+    return;
   }
+  const next = s.players[s.current].name;
+  passGate = true;
   freshUI();
-  render();
+  showToast(`Over to ${next}`);
 }
 
 // ---------------------------------------------------------------------------

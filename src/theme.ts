@@ -22,8 +22,12 @@ export const CATEGORY_ICON: Record<string, string> = {
   sweet: "🍰",
 };
 
+// Equipment cards (type "equipment") have no food category, so they get their own
+// utensil icon and an "EQ" badge instead of the generic question mark.
+export const EQUIPMENT_ICON = "🍴";
+
 export function categoryIcon(cat?: string): string {
-  return (cat && CATEGORY_ICON[cat]) || "❔";
+  return (cat && CATEGORY_ICON[cat]) || "EQ";
 }
 
 export function contrast(hex: string): string {
