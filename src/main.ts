@@ -61,7 +61,7 @@ let lastHandRects: { instId: string; x: number; y: number; w: number; h: number 
 let playerAI: boolean[] = [false, false, false, false, false, false, false, false];
 // Per-seat CPU play-style (only used when the matching seat is a CPU). New CPU
 // seats auto-cycle through the styles so a multi-CPU table shows variety by default.
-let playerStyles: AIStyle[] = ["balanced", "aggressive", "conservative", "greedy", "random", "balanced", "aggressive", "conservative"];
+let playerStyles: AIStyle[] = ["random", "random", "random", "random", "random", "random", "random", "random"];
 // Optional per-seat custom names. null = use the default ("Player N" / "CPU N"),
 // numbered within their type so seats read Player 1, Player 2, CPU 1, CPU 2, …
 let playerNames: (string | null)[] = [null, null, null, null, null, null, null, null];
@@ -85,11 +85,9 @@ function cycleStyle(i: number) {
   playerStyles[i] = AI_STYLES[(idx + 1) % AI_STYLES.length];
 }
 
-// When a seat becomes a CPU, give it a style spread across the existing CPUs so a
-// multi-CPU table shows variety by default.
+// New CPU seats default to the "random" play-style (the user's preferred default).
 function defaultStyleForNewCPU(): AIStyle {
-  const cpuCount = playerAI.filter((a) => a).length;
-  return AI_STYLES[cpuCount % AI_STYLES.length];
+  return "random";
 }
 // when it is a CPU seat's turn we auto-play it with a short "thinking" beat
 let aiThinking = false;
