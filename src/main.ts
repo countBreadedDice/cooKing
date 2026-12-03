@@ -1123,7 +1123,7 @@ function beginTurn() {
     passGate = false;
     aiStatus = `${p.name} is cooking…`;
     render();
-    setTimeout(stepAI, 750);
+    setTimeout(stepAI, 1000);
   } else {
     aiThinking = false;
     passGate = true;
@@ -1141,7 +1141,7 @@ function stepAI() {
     aiStatus = `${s.players[pid].name} scrapped a card · drew 2`;
   }
   render();
-  setTimeout(afterAIBuild, 800);
+  setTimeout(afterAIBuild, 1200);
 }
 
 function afterAIBuild() {
@@ -1150,6 +1150,7 @@ function afterAIBuild() {
   if (s.round >= s.rules.buildFromRound) {
     const build = aiChooseBuild(s, pid);
     if (build) {
+      showToast(`${s.players[pid].name} → building ${build.course}`);
       try {
         applyBuild(s, build);
         aiStatus = `${s.players[pid].name} served a ${build.course} dish`;
@@ -1157,7 +1158,7 @@ function afterAIBuild() {
         aiStatus = `${s.players[pid].name} skipped building`;
       }
       render();
-      setTimeout(finishAITurn, 900);
+      setTimeout(finishAITurn, 1100);
       return;
     }
   }
