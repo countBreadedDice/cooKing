@@ -51,6 +51,7 @@ type Screen = "start" | "game" | "verdict";
 let screen: Screen = "start";
 let passGate = false; // hide the next player's hand until tapped
 let numPlayers = 2;
+let pendingDiscard: string | null = null; // instId of a hand card awaiting discard confirmation
 // which seats are driven by the heuristic AI (true = CPU chef). Default all human
 // (classic hotseat); tap a seat on the start screen to make it a CPU chef.
 let playerAI: boolean[] = [false, false, false, false, false, false, false, false];
@@ -961,6 +962,7 @@ function renderGame() {
       renderHand(v, top + areaH + 6, handH);
     }
     drawServeToast();
+    if (pendingDiscard) renderDiscardDialog();
     return;
   }
 
@@ -975,6 +977,77 @@ function renderGame() {
     renderPhase(v);
   }
   drawServeToast();
+  if (pendingDiscard) renderDiscardDialog();
+}
+
+// Discard confirmation: tapping a hand card only selects it; this modal confirms the
+// (irreversible) scrap. "Discard" performs the draft + animations; "Keep it" cancels.
+function confirmDiscard() {
+  const s = state!;
+  const instId = pendingDiscard;
+  if (!instId) return;
+  const ci = s.players[s.current].hand.find((c) => c.instId === instId);
+  const name = ci ? state!.catalog[ci.cardId].name : "card";
+  pendingDiscard = null;
+  applyDraft(s, instId);
+  // animate: scrapped card → discard pile, the 2 freshly drawn cards → hand
+  const dp = posDeck();
+  const hp = posHand();
+  if (ci) {
+    const xc = posDiscard();
+    flyCard(ci.cardId, hp.x, hp.y, xc.x, xc.y, { dur: 460, alphaEnd: 0.15, s1: 0.5 });
+  }
+  const drawn = s.players[s.current].hand.slice(-2);
+  drawn.forEach((c, k) =>
+    flyCard(c.cardId, dp.x + (k ? 16 : -16), dp.y, hp.x + (k ? 34 : -34), hp.y, {
+      dur: 460,
+      delay: 50 + k * 90,
+    }),
+  );
+  freshUI();
+  showToast(`Scrapped ${name} · drew 2`);
+  render();
+}
+
+function renderDiscardDialog() {
+  const s = state!;
+  const ci = s.players[s.current].hand.find((c) => c.instId === pendingDiscard);
+  if (!ci) {
+    pendingDiscard = null;
+    return;
+  }
+  // dim, click-to-cancel backdrop that also blocks the board beneath from clicks
+  const dim = new Graphics();
+  dim.rect(0, 0, W, H).fill({ color: 0x000000, alpha: 0.55 });
+  dim.eventMode = "static";
+  dim.on("pointertap", () => {
+    pendingDiscard = null;
+    render();
+  });
+  root.addChild(dim);
+
+  const pw = Math.min(380, W - 60);
+  const ph = 330;
+  const px = W / 2 - pw / 2;
+  const py = H / 2 - ph / 2;
+  const panel = new Graphics();
+  panel.roundRect(px, py, pw, ph, 16).fill({ color: 0x13202a, alpha: 0.98 }).stroke({ width: 2, color: 0x3aa17e });
+  root.addChild(panel);
+  root.addChild(label(W / 2, py + 22, "Discard this card?", 20, "#f5f5f5", "center"));
+
+  const cardH = 150;
+  const cardW = Math.min(104, Math.round(cardH * 0.7));
+  root.addChild(drawCardFace(W / 2 - cardW / 2, py + 48, cardW, cardH, ci.cardId, state!.catalog as any));
+
+  root.addChild(
+    button(W / 2 - 175, py + ph - 64, 165, 48, "Discard", () => confirmDiscard(), { fill: "#b87333" }),
+  );
+  root.addChild(
+    button(W / 2 + 10, py + ph - 64, 165, 48, "Keep it", () => {
+      pendingDiscard = null;
+      render();
+    }, { fill: "#2e7d52" }),
+  );
 }
 
 // Show the whole board while a CPU seat takes its turn, but keep the CPU's hand as
@@ -1000,25 +1073,9 @@ function renderGameForAI() {
 function onHandClick(instId: string) {
   const s = state!;
   if (s.action === "none") {
-    const ci = s.players[s.current].hand.find((c) => c.instId === instId);
-    const name = ci ? state!.catalog[ci.cardId].name : "card";
-    applyDraft(s, instId);
-    // animate: scrapped card → discard pile, the 2 freshly drawn cards → hand
-    const dp = posDeck();
-    const hp = posHand();
-    if (ci) {
-      const xc = posDiscard();
-      flyCard(ci.cardId, hp.x, hp.y, xc.x, xc.y, { dur: 460, alphaEnd: 0.15, s1: 0.5 });
-    }
-    const drawn = s.players[s.current].hand.slice(-2);
-    drawn.forEach((c, k) =>
-      flyCard(c.cardId, dp.x + (k ? 16 : -16), dp.y, hp.x + (k ? 34 : -34), hp.y, {
-        dur: 460,
-        delay: 50 + k * 90,
-      }),
-    );
-    freshUI();
-    showToast(`Scrapped ${name} · drew 2`);
+    // Don't discard immediately — open a confirm dialog so a mis-tap doesn't scrap
+    // the wrong card. The actual draft happens in confirmDiscard().
+    pendingDiscard = instId;
     render();
     return;
   }
@@ -1223,6 +1280,7 @@ function endTurnNow() {
 // if it's a human, show the pass-the-device gate for the next player.
 function beginTurn() {
   const s = state!;
+  pendingDiscard = null;
   if (s.phase === "done") {
     freshUI();
     screen = "verdict";
