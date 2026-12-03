@@ -113,14 +113,14 @@ function drawBackdrop() {
   const a2 = hex(COLORS.special.bg_accent_b);
   g.rect(0, 0, W, H).fill(base);
   // warm spotlight over the table centre
-  softDisc(g, W / 2, H * 0.42, Math.max(W, H) * 0.55, Math.max(W, H) * 0.5, spot, 0.13, 28);
+  softDisc(g, W / 2, H * 0.42, Math.max(W, H) * 0.55, Math.max(W, H) * 0.5, spot, 0.13, 14);
   // two subtle coloured bokeh glows for a neon-kitchen depth
-  softDisc(g, W * 0.18, H * 0.82, W * 0.5, H * 0.42, a1, 0.07, 26);
-  softDisc(g, W * 0.86, H * 0.16, W * 0.46, H * 0.42, a2, 0.07, 26);
+  softDisc(g, W * 0.18, H * 0.82, W * 0.5, H * 0.42, a1, 0.07, 13);
+  softDisc(g, W * 0.86, H * 0.16, W * 0.46, H * 0.42, a2, 0.07, 13);
   // corner vignette
   const cr = Math.max(W, H) * 0.45;
   for (const [cx, cy] of [[0, 0], [W, 0], [0, H], [W, H]] as [number, number][]) {
-    softDisc(g, cx, cy, cr, cr, 0x000000, 0.22, 16);
+    softDisc(g, cx, cy, cr, cr, 0x000000, 0.22, 10);
   }
   root.addChild(g);
 }
@@ -202,6 +202,16 @@ interface AnimCard {
 }
 let cards: AnimCard[] = [];
 
+// The render ticker only runs while a card is animating (see ensureTicker). When
+// idle it is stopped so the whole stage isn't re-rendered 60×/sec.
+let animating = false;
+function ensureTicker() {
+  if (!animating) {
+    animating = true;
+    app.ticker.start();
+  }
+}
+
 // Dark face + soft hue glow + a pulse, with particles and flowing lines clipped
 // to the card. Registered so the ticker can animate it.
 function makeNeonCard(x: number, y: number, w: number, h: number, color: number, opts: { onClick?: () => void } = {}) {
@@ -250,10 +260,17 @@ function makeNeonCard(x: number, y: number, w: number, h: number, color: number,
   if (opts.onClick) {
     c.eventMode = "static";
     c.cursor = "pointer";
-    c.on("pointerover", () => (a.hover = true));
-    c.on("pointerout", () => (a.hover = false));
+    c.on("pointerover", () => {
+      a.hover = true;
+      ensureTicker();
+    });
+    c.on("pointerout", () => {
+      a.hover = false;
+      ensureTicker(); // keep ticking until the card settles back down
+    });
     c.on("pointertap", () => {
       a.flash = 0.9;
+      ensureTicker();
       opts.onClick!();
     });
   }
@@ -474,15 +491,15 @@ function drawChipBadge(chip: ChipLike, w: number, h: number): Container {
   const g = new Graphics();
   g.roundRect(0, 0, noteW, noteH, 4).fill(0xfff176).stroke({ width: 1, color: 0xe9d95e, alpha: 0.9 });
   // top-to-bottom lighting gradient: lighter at the top, a touch deeper at the bottom
-  softDisc(g, noteW / 2, -noteH * 0.25, noteW * 0.8, noteH * 0.7, 0xfff587, 0.5, 8);
-  softDisc(g, noteW / 2, noteH * 1.15, noteW * 0.8, noteH * 0.55, 0xf3e35e, 0.45, 8);
+  softDisc(g, noteW / 2, -noteH * 0.25, noteW * 0.8, noteH * 0.7, 0xfff587, 0.5, 6);
+  softDisc(g, noteW / 2, noteH * 1.15, noteW * 0.8, noteH * 0.55, 0xf3e35e, 0.45, 6);
   // adhesive strip sheen along the top edge
   const strip = new Graphics();
   strip.rect(0, 0, noteW, stripH).fill({ color: 0xe6da52, alpha: 0.35 });
   strip.moveTo(0, stripH).lineTo(noteW, stripH).stroke({ width: 1, color: 0x000000, alpha: 0.05 });
   // curled bottom-right corner shadow
   const curl = new Graphics();
-  softDisc(curl, noteW * 0.8, noteH * 0.94, noteW * 0.4, noteH * 0.16, 0x000000, 0.22, 6);
+  softDisc(curl, noteW * 0.8, noteH * 0.94, noteW * 0.4, noteH * 0.16, 0x000000, 0.22, 5);
 
   // content: icon on top, wrapped name beneath, both centred
   it.x = noteW / 2;
@@ -528,32 +545,32 @@ function drawPlate(
 
   // Cast shadow — warm, lifted off the table (ambient + tight contact).
   const shadow = new Graphics();
-  softDisc(shadow, cxm, h * 0.74, rx * 0.98, ry * 0.9, 0x2d261c, 0.22, 18);
-  softDisc(shadow, cxm, h * 0.66, rx * 0.9, ry * 0.8, 0x2d261c, 0.18, 14);
+  softDisc(shadow, cxm, h * 0.74, rx * 0.98, ry * 0.9, 0x2d261c, 0.22, 10);
+  softDisc(shadow, cxm, h * 0.66, rx * 0.9, ry * 0.8, 0x2d261c, 0.18, 9);
 
   // Body — white→grey ceramic gradient (bright top-left, soft grey bottom-right).
   const body = new Graphics();
   body.ellipse(cxm, cym, rx, ry).fill(0xf4f3ef);
-  softDisc(body, w * 0.32, h * 0.3, rx * 0.95, ry * 0.95, 0xffffff, 0.5, 12);
-  softDisc(body, w * 0.7, h * 0.72, rx * 0.95, ry * 0.95, 0xe3e0d8, 0.4, 12);
+  softDisc(body, w * 0.32, h * 0.3, rx * 0.95, ry * 0.95, 0xffffff, 0.5, 8);
+  softDisc(body, w * 0.7, h * 0.72, rx * 0.95, ry * 0.95, 0xe3e0d8, 0.4, 8);
 
   // Body curvature highlights (inset rim glow top-left, curvature shadow bottom-right).
   const rimHi = new Graphics();
-  softDisc(rimHi, w * 0.27, h * 0.25, w * 0.2, h * 0.18, 0xffffff, 0.4, 8);
-  softDisc(rimHi, w * 0.73, h * 0.75, w * 0.2, h * 0.18, 0xafa89b, 0.3, 8);
+  softDisc(rimHi, w * 0.27, h * 0.25, w * 0.2, h * 0.18, 0xffffff, 0.4, 6);
+  softDisc(rimHi, w * 0.73, h * 0.75, w * 0.2, h * 0.18, 0xafa89b, 0.3, 6);
 
   // Recessed inner well (the food sits here).
   const wr = { x: w * 0.32, y: h * 0.28 };
   const well = new Graphics();
   well.ellipse(cxm, cym, wr.x, wr.y).fill(0xf3f1ec);
   // radial light at ~35%,35% + inner lip shadow (top-left) + inner highlight (bottom-right)
-  softDisc(well, cxm - wr.x * 0.32, cym - wr.y * 0.32, wr.x * 0.85, wr.y * 0.85, 0xfdfcfa, 0.6, 12);
-  softDisc(well, cxm - wr.x * 0.5, cym - wr.y * 0.5, wr.x * 0.7, wr.y * 0.7, 0x9b9488, 0.3, 10);
-  softDisc(well, cxm + wr.x * 0.5, cym + wr.y * 0.5, wr.x * 0.7, wr.y * 0.7, 0xffffff, 0.5, 10);
+  softDisc(well, cxm - wr.x * 0.32, cym - wr.y * 0.32, wr.x * 0.85, wr.y * 0.85, 0xfdfcfa, 0.6, 8);
+  softDisc(well, cxm - wr.x * 0.5, cym - wr.y * 0.5, wr.x * 0.7, wr.y * 0.7, 0x9b9488, 0.3, 8);
+  softDisc(well, cxm + wr.x * 0.5, cym + wr.y * 0.5, wr.x * 0.7, wr.y * 0.7, 0xffffff, 0.5, 8);
 
   // Porcelain glaze sheen — a rotated elliptical highlight near the top-left of the well.
   const sheen = new Graphics();
-  softDisc(sheen, 0, 0, w * 0.14, h * 0.07, 0xffffff, 0.6, 8);
+  softDisc(sheen, 0, 0, w * 0.14, h * 0.07, 0xffffff, 0.6, 6);
   sheen.x = cxm - wr.x * 0.4;
   sheen.y = cym - wr.y * 0.4;
   sheen.rotation = -32 * Math.PI / 180;
@@ -1036,10 +1053,16 @@ function render() {
   W = app.screen.width;
   H = app.screen.height;
   cards.length = 0; // ticker only animates cards from the current screen
-  if (screen === "start") return renderStart();
-  if (screen === "verdict") return renderVerdict();
-  if (passGate) return renderPassGate();
-  return renderGame();
+  let r: void;
+  if (screen === "start") r = renderStart();
+  else if (screen === "verdict") r = renderVerdict();
+  else if (passGate) r = renderPassGate();
+  else r = renderGame();
+  // Present the new scene immediately. The animation ticker is usually stopped
+  // when idle, so without this the freshly built scene wouldn't show until the
+  // next tick (which may never come while idle).
+  app.render();
+  return r;
 }
 
 // Ensure the self-hosted font is ready before the first text is drawn, so PixiJS
@@ -1064,9 +1087,25 @@ async function boot() {
   host.appendChild(app.canvas);
   root = new Container();
   app.stage.addChild(root);
+  // The ticker only needs to run while a card is actually animating (hover lift,
+  // flash, settle). When everything is at rest we stop it so the whole stage isn't
+  // re-rendered 60×/sec — that continuous redraw of the (many) gradient fills was
+  // what made Chrome crawl. ensureTicker() is called from the card hover/flash
+  // handlers; the callback stops itself once nothing is moving.
   app.ticker.add(() => {
     const t = performance.now();
-    for (const a of cards) animateCard(a, t);
+    let active = false;
+    for (const a of cards) {
+      animateCard(a, t);
+      if (a.hover || a.flash > 0.001 || Math.abs(a.lift) > 0.01 || Math.abs(a.scaleV - 1) > 0.001) {
+        active = true;
+      }
+    }
+    if (!active) {
+      animating = false;
+      app.ticker.stop();
+      app.render(); // present the final settled frame
+    }
   });
   window.addEventListener("resize", () => render());
   await loadFonts();
