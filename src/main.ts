@@ -5,7 +5,7 @@
  * shows a "pass the device" gate between turns, so no player sees another hand.
  * All game colors come from data/config.json (via theme.ts).
  */
-import { Application, Container, Graphics, Text } from "pixi.js";
+import { Application, Container, Graphics, Text, Rectangle } from "pixi.js";
 import {
   newGame,
   view,
@@ -383,7 +383,7 @@ function renderPassGate() {
 
 // ---- Plates: the meal sits on plates in the centre of the table ----
 
-function drawPlate(x: number, y: number, w: number, h: number, labelText: string) {
+function drawPlate(x: number, y: number, w: number, h: number, labelText: string, actionable = false) {
   const c = new Container();
   c.x = x;
   c.y = y;
@@ -411,6 +411,18 @@ function drawPlate(x: number, y: number, w: number, h: number, labelText: string
   t.x = w / 2;
   t.y = h * 0.13;
   c.addChild(shadow, body, bevel, well, t);
+
+  // actionable affordance: gold outline + "tap to build" hint
+  if (actionable) {
+    const hl = new Graphics();
+    hl.roundRect(1, 1, w - 2, h - 2, r).stroke({ width: 2, color: 0xf7dc6f, alpha: 0.9 });
+    const hint = new Text({ text: "tap to build", style: { fill: "#caa83a", fontSize: Math.max(9, h * 0.07), fontFamily: FONT, fontStyle: "italic" } });
+    hint.anchor.set(0.5);
+    hint.x = w / 2;
+    hint.y = h * 0.93;
+    c.addChild(hl, hint);
+  }
+
   (c as any).well = { x: x + w / 2, y: y + h * 0.56 };
   return c;
 }
@@ -468,8 +480,20 @@ function renderMeal(v: GV, top: number, mobile: boolean, maxRightX = W, showOpp 
   const py = mealTop + (mealH - plateH) / 2;
   COURSES.forEach((course, i) => {
     const px = startX + i * (plateW + gap);
-    const plate = drawPlate(px, py, plateW, plateH, course);
+    const buildable = v.canBuildCourses.includes(course);
+    const plate = drawPlate(px, py, plateW, plateH, course, buildable);
     root.addChild(plate);
+    if (buildable) {
+      plate.eventMode = "static";
+      plate.cursor = "pointer";
+      plate.hitArea = new Rectangle(0, 0, plateW, plateH);
+      plate.on("pointertap", () => {
+        selectedCourse = course;
+        buildMode = true;
+        activeTab = "build";
+        render();
+      });
+    }
     const dish = me.dishes.find((d) => d.course === course);
     const cw = Math.max(26, Math.min(DISH_W, (plateW * 0.66) / Math.max(1, dish ? dish.cards.length : 1)));
     plateDishCards(plate, dish as any, cw);
