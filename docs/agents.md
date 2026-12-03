@@ -7,7 +7,7 @@ task, and the house rules any AI agent must follow while working in this repo.
 
 | Agent | Mode | Purpose | Use on cooKING for |
 |---|---|---|---|
-| **Build** (`build`) | primary | Default coding agent — full tool access | Implementation: engine code, UI, tests, running sims, git/uv bootstrap |
+| **Build** (`build`) | primary | Default coding agent — full tool access | Implementation: engine code, UI, tests, git bootstrap |
 | **Plan** (`plan`) | primary | Explores and plans without editing project files (may write plan files when asked) | Design debates, rule changes, architecture questions, review before big refactors |
 | **General** (`general`) | subagent | Research/multi-step helper, broad tools, cannot spawn subagents | Background research tasks delegated by the main agent |
 | **Explore** (`explore`) | subagent | Search-and-read only | Quick "where is X / how does Y work" lookups in the codebase |
@@ -24,8 +24,9 @@ That separation worked well; keep using it.
    implement. Never invent rule changes while writing engine code.
 2. **Implementation**: the **Build** agent, working milestone by milestone
    from `docs/milestones.md`.
-3. **Verification**: after engine work, run pytest; after balance questions,
-   run `sim.py` and record findings in `docs/plan.md` §6.
+3. **Verification**: after engine work, run `npm test` (vitest); balance
+   questions are explored via the engine's `playAIGame`/`playRandomGame` helpers in
+   the test suite, not a separate Python tool.
 
 ## House rules for any agent working in this repo
 
@@ -34,13 +35,13 @@ That separation worked well; keep using it.
 2. **The Decision Log (plan.md §5) is sacred.** The chaotic rules (secret,
    retroactive, category-wide Whims; vulnerable blind draws) are deliberate
    owner choices — do not "fix" them without `sim.py` evidence.
-3. **`game/` stays pure:** no pygame imports, no I/O, no ambient randomness
-   (RNG passed explicitly). This is what makes tests, sims, and a future
-   multiplayer server possible.
+3. **`src/engine.ts` stays pure:** no PixiJS imports, no I/O, no ambient
+   randomness (seeded RNG). This is what makes the tests and a future multiplayer
+   server possible.
 4. **Numbers and colors live in `data/config.json`**, never hardcoded —
    balancing and theming are data edits.
 5. **The deck must always sum to 400 cards** (240 individual / 140 generalist /
-   20 equipment). A pytest asserts this from `data/cards.json`.
+   20 equipment). The vitest suite asserts this from `data/cards.json`.
 6. **Card backs are uniform** across all types — blind-cook secrecy is a game
    rule, so any rendering must keep face-down cards indistinguishable.
 
@@ -57,9 +58,9 @@ Once the engine exists and there are real build commands, create a root
 ```md
 # cooKING
 - Spec: docs/plan.md is canonical; respect its Decision Log.
-- Run `uv run pytest` after changing game/.
-- game/ must not import pygame or perform I/O.
-- Deck totals must remain 400 (tests/test_deck.py asserts it).
+- Run `npm test` (vitest) after changing src/engine.ts.
+- src/engine.ts must not import PixiJS or perform I/O.
+- Deck totals must remain 400 (tests/engine.test.ts asserts it).
 ```
 
 Tip: the `instructions` array in `opencode.jsonc` can also pull in extra files

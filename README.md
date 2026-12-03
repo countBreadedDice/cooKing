@@ -7,7 +7,7 @@ ingredient, and outscore the table before the King samples the feast.
 
 > **Status: v2.0 — playable in the browser.** TypeScript + PixiJS hotseat with
 > optional CPU chefs (heuristic AI, 5 personalities). Engine and UI are fully tested:
-> `npm test` → 27 engine tests, `uv run pytest` → 36 simulator tests.
+> `npm test` → 27 engine tests.
 > Spec: `docs/plan.md` · Roadmap: `docs/milestones.md`.
 
 ## Features
@@ -50,18 +50,6 @@ npm run preview    # serve the built bundle
 npm test           # 27 engine tests (vitest)
 ```
 
-### Archived v1 (legacy/ — reference only)
-
-The original Python implementation and its **36 balance-simulator tests** live under
-`legacy/` (per `pytest.ini`, `testpaths = legacy/tests`). They are kept as a reference
-and are excluded from GitHub's language stats — they are **not** part of the shipping
-TypeScript game. If you want to run them anyway:
-
-```bash
-uv run pytest            # 36 archived v1 tests
-uv run ruff check .      # Python lint (legacy + sim)
-```
-
 ### Player setup (start menu)
 
 - Choose the number of chefs (2–8).
@@ -75,8 +63,7 @@ uv run ruff check .      # Python lint (legacy + sim)
 - **TypeScript** + [PixiJS v8](https://pixijs.com/) + [Vite](https://vitejs.dev/)
 - **Pure engine** in `src/engine.ts` — no Pixi, no I/O, seeded RNG, JSON-serialisable
   state, and a per-player `view()` that only exposes what that seat may see (hotseat
-  privacy + future multiplayer). This is what makes the tests, the balance simulator,
-  and a future server possible.
+  privacy + future multiplayer). This is what makes the tests and a future server possible.
 - All **numbers and colors** live in `data/config.json`. The **400-card deck**
   (`data/cards.json`) is fixed and asserted by the tests.
 
@@ -89,7 +76,6 @@ src/main.ts     PixiJS hotseat UI (start → draft → build → verdict, CPU tu
 data/           cards.json (400 cards), config.json (rules + palette)
 docs/           plan.md (canonical spec v2.0), milestones.md, agents.md
 tests/          engine.test.ts (vitest)
-legacy/         Python v1 implementation + balance simulator (archived, reference only)
 public/         self-hosted fonts
 ```
 
