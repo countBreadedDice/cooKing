@@ -41,6 +41,9 @@ let activeTab: Tab = "hand";
 
 let app: Application;
 let root: Container;
+// Transient animation layer, kept above `root` and never cleared by render() so
+// card-move tweens can play on top of the freshly rebuilt board.
+let fxLayer: Container;
 let state: GameState | null = null;
 
 // UI / interaction state (per device session, not part of the game state)
@@ -227,6 +230,81 @@ interface AnimCard {
 }
 let cards: AnimCard[] = [];
 
+// ---------------------------------------------------------------------------
+// Card-move animations (discard → discard pile, draw → hand, build → plate).
+// These live in `fxLayer` so they survive the per-action clear()/render() rebuild.
+// ---------------------------------------------------------------------------
+interface FX {
+  node: Container;
+  x0: number; y0: number; x1: number; y1: number;
+  s0: number; s1: number;
+  a0: number; a1: number;
+  t0: number; dur: number;
+}
+let fxItems: FX[] = [];
+
+function easeOut(t: number) {
+  return 1 - Math.pow(1 - t, 3);
+}
+
+// Where the deck / discard / hand / plate sit on screen, so tweens can fly cards
+// between them.
+function posDeck() { return { x: W - 235, y: 24 }; }
+function posDiscard() { return { x: W - 150, y: H - 54 }; }
+function posHand() { return { x: W / 2, y: H - HAND_H / 2 - 26 }; }
+function posMeal() { return { x: W / 2, y: H * 0.4 }; }
+
+// Spawn a single card that flies from (fx,fy) to (tx,ty), scaling + fading.
+function flyCard(cardId: string | null, fx: number, fy: number, tx: number, ty: number, opts: { back?: boolean; dur?: number; delay?: number; alphaEnd?: number; s1?: number } = {}) {
+  const w = 72;
+  const h = Math.round(HAND_H * 0.72);
+  const node = opts.back
+    ? drawBackFace(0, 0, w, h)
+    : drawCardFace(0, 0, w, h, cardId ?? "", state!.catalog as any);
+  node.pivot.set(w / 2, h / 2);
+  node.x = fx;
+  node.y = fy;
+  node.alpha = 0.92;
+  fxLayer.addChild(node);
+  const now = performance.now();
+  fxItems.push({
+    node,
+    x0: fx, y0: fy, x1: tx, y1: ty,
+    s0: 0.62, s1: opts.s1 ?? 1,
+    a0: 0.92, a1: opts.alphaEnd ?? 1,
+    t0: now + (opts.delay ?? 0),
+    dur: opts.dur ?? 440,
+  });
+}
+
+function tickFx(now: number) {
+  for (let i = fxItems.length - 1; i >= 0; i--) {
+    const f = fxItems[i];
+    const local = now - f.t0;
+    if (local < 0) {
+      f.node.alpha = f.a0;
+      continue;
+    }
+    const t = Math.min(1, local / f.dur);
+    const e = easeOut(t);
+    f.node.x = f.x0 + (f.x1 - f.x0) * e;
+    f.node.y = f.y0 + (f.y1 - f.y0) * e;
+    const s = f.s0 + (f.s1 - f.s0) * e;
+    f.node.scale.set(s);
+    f.node.alpha = f.a0 + (f.a1 - f.a0) * e;
+    if (t >= 1) {
+      f.node.destroy({ children: true });
+      fxItems.splice(i, 1);
+    }
+  }
+}
+
+function clearFx() {
+  for (const f of fxItems) f.node.destroy({ children: true });
+  fxItems = [];
+  if (fxLayer) fxLayer.removeChildren();
+}
+
 // Dark face + soft hue glow + a pulse, with particles and flowing lines clipped
 // to the card. Registered so the ticker can animate it.
 function makeNeonCard(x: number, y: number, w: number, h: number, color: number, opts: { onClick?: () => void } = {}) {
@@ -405,6 +483,7 @@ function drawCardFace(
 // ---------------------------------------------------------------------------
 function renderStart() {
   clear();
+  clearFx();
   drawBackdrop();
   root.addChild(label(W / 2, 64, "cooKING — draft & build", 30, "#f5f5f5", "center"));
 
@@ -464,6 +543,7 @@ function startGame(n: number) {
   const names = Array.from({ length: n }, (_, i) => (playerAI[i] ? `ChefBot ${i + 1}` : `Player ${i + 1}`));
   state = newGame(names, loadCatalog(), loadRules(), 1, playerAI.slice(0, n));
   freshUI();
+  clearFx();
   activeTab = "hand";
   screen = "game";
   beginTurn();
@@ -923,6 +1003,20 @@ function onHandClick(instId: string) {
     const ci = s.players[s.current].hand.find((c) => c.instId === instId);
     const name = ci ? state!.catalog[ci.cardId].name : "card";
     applyDraft(s, instId);
+    // animate: scrapped card → discard pile, the 2 freshly drawn cards → hand
+    const dp = posDeck();
+    const hp = posHand();
+    if (ci) {
+      const xc = posDiscard();
+      flyCard(ci.cardId, hp.x, hp.y, xc.x, xc.y, { dur: 460, alphaEnd: 0.15, s1: 0.5 });
+    }
+    const drawn = s.players[s.current].hand.slice(-2);
+    drawn.forEach((c, k) =>
+      flyCard(c.cardId, dp.x + (k ? 16 : -16), dp.y, hp.x + (k ? 34 : -34), hp.y, {
+        dur: 460,
+        delay: 50 + k * 90,
+      }),
+    );
     freshUI();
     showToast(`Scrapped ${name} · drew 2`);
     render();
@@ -1089,6 +1183,16 @@ function announceDish() {
   }
   buildError = null;
   freshUI();
+  // animate: the dish's cards (and its face-down secret) fly from the hand to the plate
+  const dish = s.players[s.current].dishes[s.players[s.current].dishes.length - 1];
+  const hp = posHand();
+  const mp = posMeal();
+  if (dish) {
+    dish.cardIds.forEach((id, k) =>
+      flyCard(id, hp.x, hp.y, mp.x, mp.y, { dur: 520, delay: k * 70 }),
+    );
+    flyCard(null, hp.x, hp.y, mp.x, mp.y, { back: true, dur: 520, delay: dish.cardIds.length * 70 });
+  }
   showToast(`✦ ${course} served!`);
 }
 
@@ -1184,6 +1288,7 @@ function finishAITurn() {
 // ---------------------------------------------------------------------------
 function renderVerdict() {
   clear();
+  clearFx();
   drawBackdrop();
   const s = state!;
   const scores = scoreGame(s);
@@ -1263,6 +1368,8 @@ async function boot() {
   host.appendChild(app.canvas);
   root = new Container();
   app.stage.addChild(root);
+  fxLayer = new Container();
+  app.stage.addChild(fxLayer);
   // The ticker runs continuously so the Pixi v8 EventSystem keeps its hit-test
   // boundary in sync with the scene (stopping the ticker leaves clicks dead after
   // the first re-render). The per-frame cost is now cheap because the heavy gradient
@@ -1272,6 +1379,7 @@ async function boot() {
   app.ticker.add(() => {
     const t = performance.now();
     for (const a of cards) animateCard(a, t);
+    tickFx(t);
   });
   window.addEventListener("resize", () => render());
   await loadFonts();
