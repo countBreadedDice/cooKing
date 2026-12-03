@@ -920,6 +920,7 @@ function onHandClick(instId: string) {
     applyDraft(s, instId);
     freshUI();
     showToast(`Scrapped ${name} · drew 2`);
+    render();
     return;
   }
   if (s.action === "drafted" && buildMode) {
