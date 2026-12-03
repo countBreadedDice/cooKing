@@ -10,7 +10,7 @@ engine-purity invariants carry over.
 | M0 | Project bootstrap + content | complete (archived in legacy/) | — |
 | M1 | Rules engine (v1) | complete (archived in legacy/) | M0 |
 | **M2** | **v2 spec + web scaffold + TS engine** | **complete** | content |
-| M3 | PixiJS hotseat UI (placeholder art) | **built, pending human playtest** | M2 |
+| M3 | PixiJS hotseat UI (placeholder art) | **built + browser playtested** | M2 |
 | M4 | Heuristic AI opponents | not started | M3 |
 | M5 | Story prologue (King's letters) + juice | not started | M4 |
 | M6 | Browser demo polish / future multiplayer | future | M5 |
@@ -28,27 +28,33 @@ loop, plus a buildable Vite + PixiJS project skeleton.
       scoring; pure (no Pixi)
 - [x] `tests/engine.test.ts` (vitest) — deck totals, draft legality, build
       legality, scoring, per-player privacy, 100-game random-bot sim
-- [x] `npm run build` succeeds (typechecks + bundles); `npm test` → 17/17 green
+- [x] `npm run build` succeeds (typechecks + bundles); `npm test` → 18/18 green
 
 **Done when:** met — `npm run build` green, unit tests pass, 100-game sim runs
 clean and every card stays accounted for.
 
-## M3 — PixiJS hotseat UI — BUILT (placeholder art)
+## M3 — PixiJS hotseat UI — BUILT + PLAYTESTED
 
 **Goal:** the v2 game on screen, pass-the-device, color-coded cards from the
-palette, uniform face-down backs, verdict screen.
+palette, uniform face-down backs, verdict screen, and the v2.1 visual refresh
+(ceramic plates, Post-it theme chips, dark culinary-neon theme).
 
-- [x] `src/main.ts` — start scene (2–8 players), settings display, hand +
+- [x] `src/main.ts` — start scene (2–8 players), theme-chip pool display, hand +
       draft interaction, build flow (select 3+, choose course, place secret),
       pass-device privacy gate, verdict with secret reveals
 - [x] `src/theme.ts` — all game colors loaded from `data/config.json`
 - [x] uniform face-down backs (secret stays hidden until scoring)
 - [x] UI renders ONLY `view(state, current)`; pass-device screen is the privacy
       boundary so no seat sees another hand
+- [x] v2.1 visuals: ceramic dinner plates (cached textures), theme chips shown as
+      Post-it / order-ticket sticky notes under each plate, warm near-black
+      culinary-neon backdrop with amber spotlight + bokeh glows
+- [x] performance: WebGL backend pinned + DPR capped at 1.5 + backdrop/plate
+      bases cached to textures so animation frames stay cheap in Chrome
 
-**Done when:** a human plays a full 4-round game to verdict and confirms no
-crash and no hidden-info leak. (Build + dev-server smoke test pass; needs a real
-playtest in a browser.)
+**Done when:** a human plays a full 10-round game to verdict and confirms no
+crash, no hidden-info leak, and smooth performance. **Met** — owner playtested in
+Chrome; build + dev-server smoke pass, `npm test` 18/18, `uv run pytest` 36/36.
 
 ## M4 — AI & story
 

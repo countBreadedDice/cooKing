@@ -75,7 +75,8 @@ self-inflicted and easy to understand.
 
 ## 5. Endgame & scoring
 
-The game ends after **round 4**. Each dish is scored independently:
+The game ends after **10 rounds** (config `rules.rounds`; tunable — see §5.1).
+Each dish is scored independently:
 
 | Source | Points |
 |---|---|
@@ -91,6 +92,33 @@ The chip bonus is evaluated **once per dish**: exact ingredient beats category
 30-chip pool at setup, and is shown **under that course's plate** so the theme is
 visible while you cook. Chips come from a 30-chip pool kept **separate from the
 400-card deck**.
+
+### 5.1 Rule values (data/config.json)
+
+All numbers live in `data/config.json` (never hardcoded); this is the current
+rule set:
+
+| Key | Value | Meaning |
+|---|---|---|
+| `rules.rounds` | 10 | Game length (rounds). |
+| `rules.buildFromRound` | 2 | Rounds 1 is draft-only; building starts round 2. |
+| `rules.handSize` | 7 | Cards dealt to each player at setup. |
+| `rules.draftScrap` | 1 | Cards scrapped (discarded) when drafting. |
+| `rules.draftDraw` | 2 | Cards drawn after a scrap (net +1). |
+| `rules.minDishCards` | 3 | Minimum announced cards to build a dish. |
+| `rules.chipPoolSize` | 30 | Size of the theme-chip pool, generated at setup. |
+| `points.cardBase` | 1 | Per announced card. |
+| `points.chipExact` | 5 | Dish contains the course chip's exact ingredient. |
+| `points.chipCategory` | 3 | Dish contains a card of the chip's category (no exact). |
+| `points.secretPenalty` | −5 | Secret card "used for" the dish. |
+| `points.feastThreshold` | 5 | Cards needed for the feast bonus. |
+| `points.feastBonus` | 2 | Bonus for a 5+ card dish. |
+| `points.handPenalty` | −1 | Per leftover card in hand at end. |
+
+The chip pool guarantees **at least one chip per category** each game, then fills
+the rest up to `chipPoolSize` (30) with distinct catalog ingredients (equipment
+is excluded — it has no category). From that pool, **3 chips are drawn as the
+meal's main themes, one per course** (appetizer / main / dessert).
 
 A player's total is the sum of their dishes minus leftover-hand penalty. Highest
 total wins; the King breaks ties by fewest leftover cards, then alphabetically.
@@ -109,8 +137,8 @@ total wins; the King breaks ties by fewest leftover cards, then alphabetically.
    randomness** — the RNG is passed/stored explicitly. This keeps tests, sims,
    and a future authoritative server possible.
 2. **Per-player views**: `view(state, pid)` hides other hands, the deck, the
-   face-down secret identities, and (until scoring) the Settings-only public
-   info. The pass-device screen is the privacy boundary.
+   face-down secret identities, and (until scoring) each course's theme chip is
+   only revealed on that course's own plate. The pass-device screen is the privacy boundary.
 3. **Card backs are uniform** — a face-down card shows nothing identifying.
 4. **The deck stays 400 cards** (240 individual / 140 generalist / 20
    equipment); `tests/` assert this from `data/cards.json`.
@@ -129,3 +157,15 @@ total wins; the King breaks ties by fewest leftover cards, then alphabetically.
   main / dessert) — and each is shown **under its plate**. A dish scores +5 for the
   course chip's exact ingredient or +3 for its category, once per dish. Replaces
   the old 3 visible Settings cards as the single theme anchor.
+- **Dark culinary-neon theme (v2.1 UI)**: the table is a warm near-black base with
+  an amber spotlight and two faint bokeh glows; dishes sit on **ceramic dinner
+  plates** (white→grey body, gold + navy rim, recessed well) drawn as cached
+  textures for performance. Each course's theme chip is rendered as a **Post-it /
+  order-ticket sticky note** (yellow paper, slight tilt, adhesive-strip sheen,
+  curled corner, handwritten ingredient name) pinned under its plate. Colors come
+  from `data/config.json` → `special` (`table_felt`, `bg_spot`, `bg_accent_a/b`).
+- **Renderer**: PixiJS is pinned to the **WebGL** backend (not WebGPU) and DPR is
+  capped at 1.5, because the vector-heavy scene (gradient fills) redraws
+  per animation frame; static layers (backdrop, plate bases) are cached to
+  textures so idle/animation frames stay cheap. Implementation detail, not a rule —
+  recorded here so future UI work doesn't regress the Chrome performance fix.
