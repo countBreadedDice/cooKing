@@ -13,6 +13,9 @@ dependencies = [
 line-length = 100
 target-version = "py311"
 
+[tool.ruff.lint.isort]
+known-first-party = ["game", "ui"]
+
 [dependency-groups]
 dev = [
     "ruff>=0.17.6",
