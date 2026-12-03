@@ -921,22 +921,35 @@ function renderTabs(top: number) {
 }
 
 function renderPhase(v: GV) {
-  const rx = Math.max(20, W - 360);
+  // Anchor the action buttons just ABOVE the hand cards so they sit right next to
+  // the cards you just drafted, instead of up in the far corner. Fall back to the
+  // top-right if we somehow have no hand rects.
+  let bx = Math.max(20, W - 360);
+  let by = 56;
+  let labelY = 56;
+  if (lastHandRects.length > 0) {
+    const handTop = Math.min(...lastHandRects.map((r) => r.y));
+    const handLeft = Math.min(...lastHandRects.map((r) => r.x));
+    const handRight = Math.max(...lastHandRects.map((r) => r.x + r.w));
+    by = Math.max(56, handTop - 48);
+    labelY = by - 22;
+    bx = Math.max(handLeft, handRight - 330);
+  }
   if (v.action === "none") {
-    root.addChild(label(rx, 56, "1) DRAFT — tap a hand card to SCRAP (then draw 2).", 14, "#f7dc6f"));
+    root.addChild(label(bx, labelY, "1) DRAFT — tap a hand card to SCRAP (then draw 2).", 14, "#f7dc6f"));
     // If this seat literally cannot draft (empty hand, deck exhausted) the engine lets
     // it pass instead of soft-locking — offer that as a button here.
     if (!canDraft(state!)) {
-      root.addChild(button(rx, 78, 150, 40, "End turn (pass)", () => endTurnNow()));
+      root.addChild(button(bx, by, 150, 40, "End turn (pass)", () => endTurnNow()));
     }
   } else if (v.action === "drafted") {
     const canAny = v.canBuildCourses.length > 0;
-    root.addChild(label(rx, 56, canAny ? "2) BUILD a dish, or end your turn." : "Draft done — end your turn.", 14, "#f7dc6f"));
-    if (canAny) root.addChild(button(rx, 78, 160, 40, "Build a dish", () => { buildStep = "compose"; buildMode = true; activeTab = "build"; render(); }, { fill: "#e0a85e" }));
-    root.addChild(button(rx + 170, 78, 150, 40, "End turn", () => endTurnNow()));
+    root.addChild(label(bx, labelY, canAny ? "2) BUILD a dish, or end your turn." : "Draft done — end your turn.", 14, "#f7dc6f"));
+    if (canAny) root.addChild(button(bx, by, 160, 40, "Build a dish", () => { buildStep = "compose"; buildMode = true; activeTab = "build"; render(); }, { fill: "#e0a85e" }));
+    root.addChild(button(bx + 170, by, 150, 40, "End turn", () => endTurnNow()));
   } else {
-    root.addChild(label(rx, 56, "Dish built! End your turn.", 14, "#f7dc6f"));
-    root.addChild(button(rx, 78, 150, 40, "End turn", () => endTurnNow()));
+    root.addChild(label(bx, labelY, "Dish built! End your turn.", 14, "#f7dc6f"));
+    root.addChild(button(bx, by, 150, 40, "End turn", () => endTurnNow()));
   }
 }
 
