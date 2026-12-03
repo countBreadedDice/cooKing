@@ -48,8 +48,18 @@ npm run dev        # local dev server — opens the game
 npm run build      # typechecks + bundles to dist/
 npm run preview    # serve the built bundle
 npm test           # 27 engine tests (vitest)
-uv run pytest      # 36 balance-simulator tests (Python)
-uv run ruff check .# Python lint
+```
+
+### Archived v1 (legacy/ — reference only)
+
+The original Python implementation and its **36 balance-simulator tests** live under
+`legacy/` (per `pytest.ini`, `testpaths = legacy/tests`). They are kept as a reference
+and are excluded from GitHub's language stats — they are **not** part of the shipping
+TypeScript game. If you want to run them anyway:
+
+```bash
+uv run pytest            # 36 archived v1 tests
+uv run ruff check .      # Python lint (legacy + sim)
 ```
 
 ### Player setup (start menu)
@@ -78,8 +88,8 @@ src/theme.ts    loads the color palette from data/config.json
 src/main.ts     PixiJS hotseat UI (start → draft → build → verdict, CPU turns, FX)
 data/           cards.json (400 cards), config.json (rules + palette)
 docs/           plan.md (canonical spec v2.0), milestones.md, agents.md
-tests/          engine.test.ts (vitest) + Python balance simulator (pytest)
-legacy/         Python v1 implementation (archived, reference only)
+tests/          engine.test.ts (vitest)
+legacy/         Python v1 implementation + balance simulator (archived, reference only)
 public/         self-hosted fonts
 ```
 
