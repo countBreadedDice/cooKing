@@ -560,13 +560,16 @@ function renderStart() {
       ),
     );
     // clickable name chip — opens a prompt to rename this seat (empty = default)
+    const nameText = seatName(i);
+    const maxChars = Math.max(4, Math.floor(tw / 8));
+    const display = (nameText.length > maxChars ? nameText.slice(0, maxChars - 1) + "…" : nameText);
     root.addChild(
       button(
         tx + i * (tw + gap),
         312,
         tw,
         34,
-        seatName(i),
+        `✎ ${display}`,
         () => {
           const cur = seatName(i);
           const input = window.prompt(`Rename seat ${i + 1} (${playerAI[i] ? "CPU" : "You"}):`, cur);
@@ -575,9 +578,10 @@ function renderStart() {
           playerNames[i] = trimmed.length ? trimmed : null;
           renderStart();
         },
-        { fill: "#1d2b36", ghost: true },
+        { fill: "#24414f" },
       ),
     );
+    root.addChild(label(tx + i * (tw + gap) + tw / 2, 350, "tap to rename", 10, "#9fb4c8", "center"));
   }
 
   // 3) Start
