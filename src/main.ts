@@ -377,11 +377,14 @@ function drawCardFace(
 function renderStart() {
   clear();
   drawBackdrop();
-  root.addChild(label(W / 2 - 120, 90, "cooKING — draft & build", 30));
-  root.addChild(label(W / 2 - 200, 150, "How many chefs at the table?", 18));
+  root.addChild(label(W / 2, 90, "cooKING — draft & build", 30, "#f5f5f5", "center"));
+  root.addChild(label(W / 2, 150, "How many chefs at the table?", 18, "#f5f5f5", "center"));
+  // centre the row of chef-count buttons
+  const bw = 80, bh = 50, step = 100;
+  const startX = (W - (7 * bw + 6 * (step - bw))) / 2;
   const row = new Container();
   for (let n = 2; n <= 8; n++) {
-    const b = button(140 + (n - 2) * 100, 200, 80, 50, String(n), () => {
+    const b = button(startX + (n - 2) * step, 200, bw, bh, String(n), () => {
       numPlayers = n;
       renderStart();
     }, { fill: n === numPlayers ? "#b87333" : "#2e7d52" });
@@ -391,9 +394,12 @@ function renderStart() {
   root.addChild(
     button(W / 2 - 90, 300, 180, 56, "Start cooking", () => startGame(numPlayers), { fill: "#b87333" }),
   );
-  root.addChild(label(W / 2 - 230, 400, "Rules: 3 Settings cards set the meal. Each turn draft (scrap 1, draw 2),", 13, "#cfcfcf"));
-  root.addChild(label(W / 2 - 230, 420, "then (from round 2) build a dish of 3+ cards for a course and add a face-down", 13, "#cfcfcf"));
-  root.addChild(label(W / 2 - 230, 440, "secret. If the secret matches your dish at scoring, you lose 5 points.", 13, "#cfcfcf"));
+  const rules = [
+    "Rules: 3 theme chips set each course's meal. Each turn draft (scrap 1, draw 2),",
+    "then (from round 2) build a dish of 3+ cards for a course and add a face-down",
+    "secret. If the secret matches your dish at scoring, you lose 5 points.",
+  ];
+  rules.forEach((line, i) => root.addChild(label(W / 2, 400 + i * 20, line, 13, "#cfcfcf", "center")));
 }
 
 function startGame(n: number) {
