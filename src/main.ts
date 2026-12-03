@@ -50,6 +50,7 @@ let state: GameState | null = null;
 type Screen = "start" | "game" | "verdict";
 let screen: Screen = "start";
 let passGate = false; // hide the next player's hand until tapped
+let showTutorial = false; // start-menu "How to play" overlay
 let numPlayers = 2;
 let pendingDiscard: string | null = null; // instId of a hand card awaiting discard confirmation
 let lastHandRects: { instId: string; x: number; y: number; w: number; h: number }[] = [];
@@ -502,8 +503,20 @@ function drawCardFace(
 function renderStart() {
   clear();
   clearFx();
+  if (showTutorial) {
+    renderTutorial();
+    return;
+  }
   drawBackdrop();
   root.addChild(label(W / 2, 64, "cooKING — draft & build", 30, "#f5f5f5", "center"));
+
+  // "How to play" tutorial overlay launcher (top-right)
+  root.addChild(
+    button(W - 150, 22, 130, 40, "How to play", () => {
+      showTutorial = true;
+      renderStart();
+    }, { fill: "#2f6f9b" }),
+  );
 
   // 1) Number of chefs (2–8)
   root.addChild(label(W / 2, 116, "How many chefs at the table?", 18, "#f5f5f5", "center"));
@@ -580,6 +593,64 @@ function renderStart() {
     "CPU chefs cook automatically (heuristic AI); you just watch or pass the device.",
   ];
   rules.forEach((line, i) => root.addChild(label(W / 2, 470 + i * 20, line, 13, "#cfcfcf", "center")));
+}
+
+// "How to play" overlay — a static walkthrough launched from the start menu.
+function renderTutorial() {
+  clear();
+  drawBackdrop();
+  const dim = new Graphics();
+  dim.rect(0, 0, W, H).fill({ color: 0x05080c, alpha: 0.82 });
+  root.addChild(dim);
+
+  const pw = Math.min(640, W - 40);
+  const ph = Math.min(560, H - 60);
+  const px = W / 2 - pw / 2;
+  const py = H / 2 - ph / 2;
+  const panel = new Graphics();
+  panel.roundRect(px, py, pw, ph, 16).fill({ color: 0x13202a, alpha: 0.98 }).stroke({ width: 2, color: 0x3aa17e });
+  root.addChild(panel);
+
+  const cx = px + pw / 2;
+  const lx = px + 28;
+  let y = py + 26;
+  const heading = (t: string) => {
+    root.addChild(label(lx, y, t, 17, "#f7dc6f"));
+    y += 26;
+  };
+  const line = (t: string, indent = 0, color = "#dfe7ee") => {
+    root.addChild(label(lx + indent, y, t, 13.5, color));
+    y += 21;
+  };
+
+  root.addChild(label(cx, y, "How to play cooKING", 22, "#f5f5f5", "center"));
+  y += 38;
+
+  heading("Goal");
+  line("Score the most points over the game by building dishes for each of the 3 courses (Starter, Main, Dessert).");
+
+  heading("Setup");
+  line("Each course gets 3 theme chips that set what its dish should contain.");
+
+  heading("Your turn (every round, for every player)");
+  line("1) DRAFT — tap a hand card to SCRAP it (to discard) and draw 2 new cards. You must draft once.", 8);
+  line("2) BUILD (from round 2) — assemble a dish of 3+ cards for a course, then choose a face-down SECRET", 8);
+  line("   from your hand or the deck. Tap a card to confirm the scrap.", 8);
+  line("3) END TURN — the action button sits just above your hand cards.", 8);
+
+  heading("Secrecy & scoring");
+  line("Your secret stays hidden until scoring. If a revealed secret matches its own dish, you lose 5 points.", 8);
+  line("Dishes score by how well they match the course's theme chips and card categories.", 8);
+
+  heading("CPU chefs");
+  line("Seats set to CPU cook automatically (heuristic AI); you just watch or pass the device.", 8);
+
+  root.addChild(
+    button(W / 2 - 95, py + ph - 56, 190, 44, "Got it — back to menu", () => {
+      showTutorial = false;
+      renderStart();
+    }, { fill: "#b87333" }),
+  );
 }
 
 function startGame(n: number) {
@@ -1497,6 +1568,12 @@ async function boot() {
     tickFx(t);
   });
   window.addEventListener("resize", () => render());
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && showTutorial) {
+      showTutorial = false;
+      renderStart();
+    }
+  });
   await loadFonts();
   render();
 }
