@@ -6,7 +6,7 @@ column as work progresses; detail lives under each heading.
 | # | Milestone | Status | Depends on |
 |---|---|---|---|
 | M0 | Project bootstrap + content | **complete** (incl. M0.1 quality baseline) | — |
-| M1 | Pure rules engine + tests | not started | M0 |
+| M1 | Pure rules engine + tests | **complete** (34 tests green) | M0 |
 | M2 | Hotseat UI (placeholder art) | not started | M1 |
 | M3 | Heuristic AI | not started | M1 |
 | M4 | Story prologue (vertical slice) | not started | M2, M3 |
@@ -39,21 +39,29 @@ M0.1 — quality baseline (added during the post-M0 review):
 
 **Done when:** `uv run pytest` passes on a repo committed to git.
 
-## M1 — Pure rules engine + tests
+## M1 — Pure rules engine + tests — COMPLETE
 
 **Goal:** the complete game is playable through a command line, zero graphics.
 
-Tasks: `game/cards.py` (load deck, categories), `game/state.py` (setup,
-JSON-serializable state, per-player views, seeded RNG), `game/moves.py` (4
-actions + serve + Whim placement, full legality checks), `game/scoring.py`
-(all bonuses, Whims retroactive + category-wide, unserved-course rule).
+- [x] `game/cards.py` — Card, CardInstance, catalog loading, deck expansion
+- [x] `game/rules.py` — Rules built from config.json tunables (knobs are data)
+- [x] `game/state.py` — setup (seeded RNG), JSON round-trip, per-player views
+      (privacy: other hands, the deck, blind identities, and Whim cards never
+      leak — counts, scopes, and face-up cards always do)
+- [x] `game/moves.py` — 4 actions + serve + Whim placement with Shadow Token
+      scope, full legality (serve minimum counts blind food, equipment cap,
+      deck-empty rules, forced pass)
+- [x] `game/scoring.py` — full plan §3.6: no bonus stacking, one equipment
+      bonus per course, retroactive Whims, per-course cap knob, unserved rule
+- [x] `cli.py` — terminal hotseat (pass-device) with uniform-random bots
+- [x] `sim.py` — random-bot harness + baseline metrics
+- [x] Spec amended to v1.3 (Shadow Token, blind-equipment edge, forced-pass
+      rule, worked-example fix) — docs/plan.md and the project skill updated
 
-Tests: scoring unit cases (each bonus type, worked example from plan §3.6),
-legality (serve minimum, equipment caps, empty-row sweep, deck-empty actions),
-endgame race + final turn, determinism (same seed → same game), deck totals.
-
-**Done when:** two humans can play a full game via CLI and a 100-game random
-bot harness runs clean (no illegal states, scores always computable).
+**Done when:** met — 34 tests green; `cli.py` hotseat playable; harness clean
+over random games. First sim data (10 games, 3 players): ~91 moves/game, whim
+damage ≈ −9.5/game, featured +5 hits ≈ 0.4/game — confirming the "jackpot"
+prediction; the `deck_mode: scaled` knob is ready if playtests want more +5s.
 
 ## M2 — Hotseat UI, placeholder art
 

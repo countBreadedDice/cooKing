@@ -31,6 +31,14 @@ class Card:
         return self.type in ("individual", "generalist")
 
 
+@dataclass(frozen=True)
+class CardInstance:
+    """One physical card in play: a catalog entry plus a unique copy id."""
+
+    inst_id: str
+    card_id: str
+
+
 def load_cards(path: str | Path = "data/cards.json") -> list[Card]:
     """Load the deck catalog from data/cards.json."""
     data = json.loads(Path(path).read_text(encoding="utf-8"))

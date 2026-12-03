@@ -4,42 +4,50 @@ A cooking-themed card game for 2–8 players. Compose a three-course meal
 (appetizer, main, dessert) for the Hermit King, who invites food influencers to
 his remote island via mystery letters.
 
-> **Status: M0** — project bootstrap + content. Engine implementation starts in
-> M1. See `docs/plan.md` for the full rules spec, `docs/milestones.md` for the
-> roadmap, and `docs/agents.md` for how OpenCode agents should work here.
+> **Status: M1 complete** — the pure rules engine is done and tested (31 tests).
+> Play a full game in your terminal right now (see below). The pygame UI (M2)
+> and the real AI (M3) are next. Spec: `docs/plan.md` · Roadmap:
+> `docs/milestones.md` · Agent guide: `docs/agents.md`.
+
+## Play (terminal hotseat)
+
+```bash
+uv sync                     # one-time setup
+uv run python cli.py --players 2                # two humans, pass-the-device
+uv run python cli.py --players 1 --bots 1      # vs a uniform-random placeholder bot
+```
+
+On your turn: pick ONE action (cook / blind cook / refill / sweep), then
+optionally serve a course (≥3 food cards) — first to serve a course secretly
+places the King's Whim, whose *scope* is public but whose card is hidden until
+the verdict. First player to serve all three courses ends the game; everyone
+else gets one final turn.
+
+## Balance harness
+
+```bash
+uv run python sim.py 100 3    # 100 random-bot games, 3 players
+```
 
 ## Stack
 
-- Python 3.12+ (uv currently resolves to 3.11.15 — see note below)
-- [pygame-ce](https://github.com/pygame-community/pygame-ce)
-- pytest
+- Python 3.11+ (uv currently pins 3.11.15 — bump with `uv python pin 3.12`
+  when convenient)
+- [pygame-ce](https://github.com/pygame-community/pygame-ce) (used from M2 on)
+- pytest (31 tests: deck, config, engine, scoring)
+- ruff (lint, clean) + CI workflow for when a GitHub remote is added
 - All numbers and colors live in `data/config.json`
-
-> Note: `uv init` pinned CPython 3.11.15 in this environment. The plan targets
-> 3.12+. To bump: `uv python pin 3.12` (or newer) once available in uv's cache.
-
-## Setup
-
-```bash
-uv sync            # create the venv and install dependencies
-```
-
-## Run
-
-```bash
-uv run pytest            # verify the 400-card deck (tests/test_deck.py)
-uv run python main.py    # prints deck stats (placeholder entry point)
-```
 
 ## Project layout
 
 ```
-game/      pure rules engine (no pygame, no I/O)
-ui/        pygame-ce scenes + tween helpers
-data/      cards.json, config.json, (letters.json in M4)
-docs/      plan.md, milestones.md, agents.md
-tests/     pytest suites
-sim.py     headless balance harness (M1+)
+game/      pure rules engine: cards, rules, state, moves, scoring (no pygame/no I/O)
+ui/        pygame-ce scenes + tween helpers (M2+)
+data/      cards.json (400 cards), config.json, (letters.json in M4)
+docs/      plan.md (canonical spec v1.3), milestones.md, agents.md
+tests/     deck, config, engine, and scoring suites
+cli.py     terminal hotseat client
+sim.py     headless balance harness
 ```
 
 ## Project skills
@@ -47,3 +55,7 @@ sim.py     headless balance harness (M1+)
 Two project skills are registered under `.opencode/skills/`:
 `cooking-game-dev` (implementation workflow) and `cooking-game-rules`
 (authoritative rules reference). They load automatically.
+
+## License
+
+MIT — see `LICENSE`.

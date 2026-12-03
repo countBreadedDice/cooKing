@@ -1,4 +1,4 @@
-# cooKING — Game Plan & Complete Rules Spec v1.2
+# cooKING — Game Plan & Complete Rules Spec v1.3
 
 > **Canonical spec.** This file is the source of truth for cooKING's design.
 > The design-time artifact at `C:\Users\Maxim\.opencode\plan\cooKING-game-plan.md`
@@ -31,7 +31,7 @@ explicit choice** — see the Decision Log (§5) before "fixing" anything.
 - Future hooks (v2, not now): per-round "King's demands" as rule modifiers
   ("Tonight he despises garlic"), influencer characters with asymmetric powers.
 
-## 3. Complete Rules v1.2
+## 3. Complete Rules v1.3
 
 ### 3.1 Setup
 
@@ -63,6 +63,10 @@ After the action, you **may serve** ONE unserved course (once per turn):
 
 - Requires **≥ 3 food cards** in that course. Equipment never counts toward the 3.
 - Max **1 equipment per course** (extra equipment cannot be cooked into it).
+- **Blind cooks can reveal equipment** — a face-down draw may turn out to be an
+  Oven. Deliberate cooks respect the cap; a blind equipment beyond the first is
+  legal at scoring but earns no +2 (only its +1 base). Blind equipment never
+  counts toward the 3-food serve minimum.
 - Serving **locks** the course (no more cards, ever). Courses may be served in any order.
 
 ### 3.4 The King's Whim (the ban)
@@ -70,16 +74,22 @@ After the action, you **may serve** ONE unserved course (once per turn):
 The **first player in the game to serve each course type** places 1 card from
 hand face-down next to that course type — the King's Whim:
 
-- **Secret until scoring.** All players see that a Whim exists, not what it is.
+- **Secret until scoring — scope is public (the Shadow Token, v1.3).** All
+  players see that a Whim exists and flip a public token showing its scope:
+  **"Specific ingredient"** or **"Entire category."** The banned card itself
+  stays hidden until the verdict. This gives victims real counterplay
+  (diversify or gamble) and the placer a mind-game choice (loud-but-wide vs.
+  sneaky-but-narrow) without softening the chaos.
 - **Retroactive:** at scoring it applies to ALL cards in that course type,
   including cards placed before the Whim existed.
 - **Blind cards are vulnerable** (owner's explicit choice).
 - **Individual Whim** → −5 per card in that course with the exact same name.
 - **Generalist Whim** → −5 per card of that whole category. **Full power,
   uncapped** (emergency knob: per-course damage cap — see §6).
-- An **equipment Whim** (banning "Oven") hits that exact equipment name (−5 once,
-  since equipment is capped at 1 per course).
+- An **equipment Whim** (banning "Oven") hits that exact equipment name (−5 per
+  match — normally once, since deliberate cooks are capped at 1 per course).
 - Setting a Whim removes that card from your hand (it never scores anywhere).
+- If the first server's hand is **empty**, no Whim is placed for that course.
 
 ### 3.5 Endgame — the race
 
@@ -87,6 +97,8 @@ hand face-down next to that course type — the King's Whim:
   **one final turn** (a normal turn: one action, may serve). Then scoring.
 - Deck empty → **refill and blind cook are disabled**; only cook and sweep remain.
   (Much rarer with a 400-card deck; the engine must still handle it.)
+- No legal action at all (empty hand, deck, and row) → the player **passes**;
+  the turn advances without an action.
 
 ### 3.6 Scoring (per player, at the verdict)
 
@@ -117,8 +129,9 @@ top of its +1 base; the Whim's −5 applies per card regardless of other
 bonuses.
 
 Worked example — main course featured: *Salmon, Butter, Mushroom*. You serve
-Salmon (+5), "Ocean Bounty" (+3, seafood overlaps Salmon), Oven (+2), Pear (+1):
-4 base + 11 = **15**.
+Salmon (+5 bonus), "Ocean Bounty" (+3, seafood overlaps Salmon), Oven (+2),
+Pear (no bonus — its +1 *is* the base point): 4 base + 10 = **14**.
+(v1.3 corrects the v1.2 example, which double-counted Pear's base.)
 
 ### 3.7 Deck composition & rarity (400 cards — data/cards.json is the content)
 
@@ -252,8 +265,10 @@ cooKING/
 
 ### 7.3 Load-bearing invariants
 
-1. `game/` never imports pygame and never does I/O. This enables tests, sims,
-   and a future authoritative server reusing the same code.
+1. `game/` never imports pygame, never touches the network, and never reads
+   files implicitly — the only file access is explicit content loading
+   (`cards.load_cards(path)`) at setup. This enables tests, sims, and a future
+   authoritative server reusing the same code.
 2. **Player views:** the renderer never receives raw state; it receives
    `view(state, player_id)` = public state + that player's private info. One
    design solves hotseat privacy AND future anti-cheat multiplayer.
