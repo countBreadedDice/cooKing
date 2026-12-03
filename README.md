@@ -4,15 +4,21 @@ A cooking-themed card game for 2–8 players. Compose a three-course meal
 (appetizer, main, dessert) for the Hermit King, who invites food influencers to
 his remote island via mystery letters.
 
-> **Status: M1 complete** — the pure rules engine is done and tested (31 tests).
-> Play a full game in your terminal right now (see below). The pygame UI (M2)
-> and the real AI (M3) are next. Spec: `docs/plan.md` · Roadmap:
+> **Status: M2 complete** — the pygame-ce hotseat UI is done and tested (36 tests).
+> Play a full game with mouse + pass-the-device screens. The real AI (M3) and
+> story prologue (M4) are next. Spec: `docs/plan.md` · Roadmap:
 > `docs/milestones.md` · Agent guide: `docs/agents.md`.
+
+## Play (pygame UI — hotseat)
+
+```bash
+uv sync                     # one-time setup
+uv run python main.py       # mouse-driven table, pass-the-device between turns
+```
 
 ## Play (terminal hotseat)
 
 ```bash
-uv sync                     # one-time setup
 uv run python cli.py --players 2                # two humans, pass-the-device
 uv run python cli.py --players 1 --bots 1      # vs a uniform-random placeholder bot
 ```

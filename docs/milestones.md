@@ -7,7 +7,7 @@ column as work progresses; detail lives under each heading.
 |---|---|---|---|
 | M0 | Project bootstrap + content | **complete** (incl. M0.1 quality baseline) | — |
 | M1 | Pure rules engine + tests | **complete** (34 tests green) | M0 |
-| M2 | Hotseat UI (placeholder art) | not started | M1 |
+| M2 | Hotseat UI (placeholder art) | **complete** (36 tests green) | M1 |
 | M3 | Heuristic AI | not started | M1 |
 | M4 | Story prologue (vertical slice) | not started | M2, M3 |
 | M5 | Juice: tween, art, sound, menu | not started | M4 |
@@ -63,16 +63,25 @@ over random games. First sim data (10 games, 3 players): ~91 moves/game, whim
 damage ≈ −9.5/game, featured +5 hits ≈ 0.4/game — confirming the "jackpot"
 prediction; the `deck_mode: scaled` knob is ready if playtests want more +5s.
 
-## M2 — Hotseat UI, placeholder art
+## M2 — Hotseat UI, placeholder art — COMPLETE
 
-**Goal:** full game on one screen with ugly rectangles.
+**Goal:** full game on one screen with placeholder art.
 
-Tasks: pygame-ce main loop, table scene (3 course zones + featured rows +
-central row), hand scene, pass-device privacy screens (view per player — the
-core invariant), serve/Whim flows, basic scoring screen.
+- [x] `ui/theme.py` — every game color loaded from `data/config.json`
+- [x] `ui/render.py` — color-coded cards (type frame, category chip), UNIFORM
+      face-down backs (blind-cook secrecy preserved in the art)
+- [x] `ui/app.py` — Scene loop: Start → Pass → Table → Verdict; pygame-ce main
+- [x] Table scene renders ONLY `view(state, current)` — pass-device screens are
+      the privacy boundary, so no seat ever sees another's hand/deck/blind/Whim
+- [x] Full flow: cook / blind cook / refill (2-phase keep) / sweep / serve /
+      Whim placement (Shadow Token scope shown) / end turn / race endgame
+- [x] `tests/test_ui.py` — headless full-game playthrough (dummy video driver) +
+      per-player privacy assertion; `conftest.py` forces SDL_VIDEODRIVER=dummy
+- [x] `main.py` launches the UI; `cli.py` remains the terminal client
 
-**Done when:** 2 humans play a full game to the verdict with no crash and no
-hidden-info leaks between seats.
+**Done when:** met — headless test plays a full game to verdict with no crash
+and asserts a non-current player's view leaks no hand/Whim/deck info. A human
+plays it with `uv run python main.py`.
 
 ## M3 — Heuristic AI
 

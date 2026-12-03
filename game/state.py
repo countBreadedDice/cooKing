@@ -202,7 +202,8 @@ def view(state: GameState, pid: int) -> dict:
     if pid == state.current:
         if state.pending_refill:
             v["pending_refill"] = [
-                _card_public(state.card(i)) for i in state.pending_refill
+                {**_card_public(state.card(i)), "inst_id": i.inst_id}
+                for i in state.pending_refill
             ]
         if state.pending_whim is not None:
             v["pending_whim"] = state.pending_whim
