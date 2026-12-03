@@ -421,35 +421,45 @@ function renderPassGate() {
 // ---- Plates: the meal sits on plates in the centre of the table ----
 
 // A single theme-chip badge pinned to the bottom of a plate: the chip's category
-// icon plus the exact ingredient's short name, tinted by the category colour.
+// A single theme-chip badge shown under a plate: a circular disc tinted by the
+// chip's category (with a soft neon halo), the category icon centred inside, and
+// the exact ingredient's short name beside it.
 type ChipLike = { ingredientId: string; category: string };
 
 function drawChipBadge(chip: ChipLike, w: number, h: number): Container {
-  const strip = new Container();
   const cat = chip.category;
   const catColor = (COLORS.category[cat]) || "#999999";
   const catColorNum = hex(catColor);
   const ing = state!.catalog[chip.ingredientId];
   const ingName = ing ? ing.name.split(" ")[0] : chip.ingredientId;
-  const badgeW = Math.min(w - w * 0.24, 160);
-  const badgeH = Math.min(22, h * 0.16);
-  const bx = (w - badgeW) / 2;
-  const by = h + 3;
-  const g = new Graphics();
-  g.roundRect(bx, by, badgeW, badgeH, Math.min(7, badgeH / 2))
-    .fill({ color: 0xffffff, alpha: 0.85 })
-    .stroke({ width: 1.5, color: catColorNum, alpha: 0.95 });
+  const d = Math.min(30, Math.max(18, h * 0.22));
+  const r = d / 2;
+  const gap = 6;
+
+  // soft neon halo (category colour) behind the disc
+  const halo = new Graphics();
+  softDisc(halo, r, 0, r * 1.5, r * 1.5, catColorNum, 0.22, 10);
+  // the circular badge itself: a white disc with a category-coloured ring
+  const disc = new Graphics();
+  disc.circle(r, 0, r).fill({ color: 0xffffff, alpha: 0.92 }).stroke({ width: 1.5, color: catColorNum, alpha: 0.95 });
+  // category icon centred inside the disc
   const icon = categoryIcon(cat);
   const iconFont = icon === "EQ" ? FONT : EMOJI_FONT;
-  const it = new Text({ text: icon, style: { fontSize: badgeH * 0.62, fontFamily: iconFont, fill: icon === "EQ" ? catColor : undefined } });
-  it.anchor.set(0, 0.5);
-  it.x = bx + 6;
-  it.y = by + badgeH / 2;
-  const nt = new Text({ text: ingName, style: { fill: "#4a4438", fontSize: Math.max(8, badgeH * 0.42), fontFamily: FONT, fontWeight: "700" } });
+  const it = new Text({ text: icon, style: { fontSize: r * 0.95, fontFamily: iconFont, fill: icon === "EQ" ? catColor : undefined } });
+  it.anchor.set(0.5);
+  it.x = r;
+  it.y = 0;
+  // ingredient short name, set in light text on the dark table beside the disc
+  const nt = new Text({ text: ingName, style: { fill: "#cfc8ba", fontSize: Math.max(9, r * 0.7), fontFamily: FONT, fontWeight: "700" } });
   nt.anchor.set(0, 0.5);
-  nt.x = bx + badgeH * 0.7 + 4;
-  nt.y = by + badgeH / 2;
-  strip.addChild(g, it, nt);
+  nt.x = 2 * r + gap;
+  nt.y = 0;
+
+  const totalW = 2 * r + gap + nt.width;
+  const strip = new Container();
+  strip.addChild(halo, disc, it, nt);
+  strip.x = (w - totalW) / 2;
+  strip.y = h + r + 5;
   return strip;
 }
 
