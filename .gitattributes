@@ -1,0 +1,4 @@
+# The legacy/ folder is the archived Python v1 implementation (reference only, not
+# part of the shipping game). Exclude it from GitHub's language statistics so the
+# bar reflects the current TypeScript app, not the archived codebase.
+legacy/** linguist-vendored=true
