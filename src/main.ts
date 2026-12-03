@@ -5,7 +5,7 @@
  * shows a "pass the device" gate between turns, so no player sees another hand.
  * All game colors come from data/config.json (via theme.ts).
  */
-import { Application, Container, Graphics, Text } from "pixi.js";
+import { Application, Container, Graphics, Text, Assets, Texture, Sprite } from "pixi.js";
 import {
   newGame,
   view,
@@ -29,6 +29,11 @@ let app: Application;
 let root: Container;
 let state: GameState | null = null;
 
+// Optional real card art. If PNGs exist in public/assets/ they are used;
+// otherwise the game falls back to the vector card rendering below. Drop in
+// `card-back.png` and `cat-<category>.png` (meat, seafood, ...) to use real art.
+let textures: Record<string, Texture | null> = {};
+
 // UI / interaction state (per device session, not part of the game state)
 type Screen = "start" | "game" | "verdict";
 let screen: Screen = "start";
@@ -45,6 +50,25 @@ let secretInstId: string | null = null;
 
 function hex(s: string): number {
   return parseInt(s.replace("#", ""), 16);
+}
+
+// Load optional real card art; never throws — missing files fall back to vector.
+async function loadAssets() {
+  const keys = ["back", ...Object.keys(COLORS.category)];
+  await Promise.all(
+    keys.map(async (k) => {
+      const file = k === "back" ? "card-back" : "cat-" + k;
+      for (const ext of [".png", ".jpg", ".jpeg", ".webp", ".gif"]) {
+        try {
+          textures[k] = await Assets.load(`/assets/${file}${ext}`);
+          return;
+        } catch {
+          /* try next extension, then fall through to null */
+        }
+      }
+      textures[k] = null;
+    }),
+  );
 }
 
 function freshUI() {
@@ -102,48 +126,126 @@ function button(
   return c;
 }
 
+const CARD_FACE = "#f7f3e8"; // parchment
+const CARD_INK = "#2a2118"; // dark ink for names
+
+// Ornate face-down back (or a real image if present in public/assets).
+function drawBackFace(x: number, y: number, w: number, h: number, onClick?: () => void) {
+  const c = new Container();
+  c.x = x;
+  c.y = y;
+  if (textures.back) {
+    const s = new Sprite(textures.back);
+    s.width = w;
+    s.height = h;
+    c.addChild(s);
+  } else {
+    const g = new Graphics();
+    g.roundRect(0, 0, w, h, 8).fill(hex(COLORS.special.card_back));
+    // simple lattice to read as a "real" card back
+    g.stroke({ width: 1, color: hex("#caa45a"), alpha: 0.5 });
+    for (let i = -h; i < w; i += 10) {
+      g.moveTo(Math.max(0, i), Math.max(0, -i));
+      g.lineTo(Math.min(w, i + h), Math.min(h, w - i));
+    }
+    const frame = new Graphics();
+    frame.roundRect(3, 3, w - 6, h - 6, 6).stroke({ width: 2, color: hex("#caa45a") });
+    const t = new Text({ text: "cooKING", style: { fill: "#cbb88a", fontSize: Math.max(9, h * 0.16), fontFamily: "system-ui", fontStyle: "italic", fontWeight: "700" } });
+    t.anchor.set(0.5);
+    t.x = w / 2;
+    t.y = h / 2;
+    c.addChild(g, frame, t);
+  }
+  const border = new Graphics();
+  border.roundRect(0, 0, w, h, 8).stroke({ width: 2, color: hex("#0c1f15") });
+  c.addChild(border);
+  if (onClick) {
+    c.eventMode = "static";
+    c.cursor = "pointer";
+    c.on("pointertap", onClick);
+  }
+  return c;
+}
+
+type CardLike = { type: keyof typeof COLORS.type; name: string; categories: string[] };
+
 function drawCardFace(
   x: number,
   y: number,
   w: number,
   h: number,
   cardId: string,
-  catalog: Record<string, { type: keyof typeof COLORS.type; name: string; categories: string[] }>,
+  catalog: Record<string, CardLike>,
   opts: { back?: boolean; outline?: string; onClick?: () => void } = {},
 ) {
-  const g = new Graphics();
-  if (opts.back) {
-    g.roundRect(0, 0, w, h, 8).fill(hex(COLORS.special.card_back)).stroke({ width: 2, color: hex("#0c1f15") });
-    const t = new Text({ text: "cooKING", style: { fill: "#cbb88a", fontSize: 12, fontFamily: "system-ui", fontStyle: "italic" } });
-    t.anchor.set(0.5);
-    t.x = x + w / 2;
-    t.y = y + h / 2;
-    g.x = x;
-    g.y = y;
-    const c = new Container();
-    c.addChild(g, t);
-    return c;
-  }
+  if (opts.back) return drawBackFace(x, y, w, h, opts.onClick);
+
   const card = catalog[cardId];
   const typeColor = COLORS.type[card.type] ?? "#cccccc";
   const cat = card.categories[0];
   const catColor = (cat && COLORS.category[cat]) || "#999999";
-  g.roundRect(0, 0, w, h, 8).fill(hex(typeColor)).stroke({ width: opts.outline ? 3 : 2, color: hex(opts.outline ?? "#0c1f15") });
-  // category chip
-  const chip = new Graphics();
-  chip.roundRect(6, 6, w - 12, 16, 4).fill(hex(catColor));
-  const catText = new Text({ text: cat ?? "", style: { fill: contrast(catColor), fontSize: 11, fontFamily: "system-ui", fontWeight: "700" } });
-  catText.anchor.set(0.5);
-  catText.x = w / 2;
-  catText.y = 14;
-  const name = new Text({ text: card.name, style: { fill: contrast(typeColor), fontSize: 13, fontFamily: "system-ui", fontWeight: "700", wordWrap: true, wordWrapWidth: w - 12, align: "center" } });
-  name.anchor.set(0.5);
-  name.x = w / 2;
-  name.y = h / 2 + 6;
-  g.x = x;
-  g.y = y;
+  const catInitial = (cat ? cat[0] : "?").toUpperCase();
+
   const c = new Container();
-  c.addChild(g, chip, catText, name);
+  c.x = x;
+  c.y = y;
+
+  // face: parchment with a colored type border (the "suit color" edge)
+  const g = new Graphics();
+  g.roundRect(0, 0, w, h, 8).fill(hex(CARD_FACE)).stroke({ width: 3, color: hex(typeColor) });
+  c.addChild(g);
+
+  // corner index (top-left): suit initial + short name — like a real card rank
+  const shortName = card.name.split(" ")[0];
+  const suit = new Text({ text: catInitial, style: { fill: catColor, fontSize: Math.max(11, Math.min(18, h * 0.32)), fontFamily: "system-ui", fontWeight: "800" } });
+  suit.x = 6;
+  suit.y = 4;
+  const nm = new Text({ text: shortName, style: { fill: CARD_INK, fontSize: Math.max(8, Math.min(11, h * 0.16)), fontFamily: "system-ui", fontWeight: "700" } });
+  nm.x = 6;
+  nm.y = 4 + suit.height + 1;
+  c.addChild(suit, nm);
+
+  // center suit pip (skip on tiny cards to avoid crowding the name)
+  if (h >= 46) {
+    const pip = Math.min(w, h) * 0.46;
+    const py = h * 0.42;
+    if (textures[cat]) {
+      const s = new Sprite(textures[cat]!);
+      s.anchor.set(0.5);
+      s.width = pip;
+      s.height = pip;
+      s.x = w / 2;
+      s.y = py;
+      s.tint = hex(catColor);
+      c.addChild(s);
+    } else {
+      const circ = new Graphics();
+      circ.circle(w / 2, py, pip / 2).fill(hex(catColor));
+      const ini = new Text({ text: catInitial, style: { fill: "#ffffff", fontSize: pip * 0.6, fontFamily: "system-ui", fontWeight: "800" } });
+      ini.anchor.set(0.5);
+      ini.x = w / 2;
+      ini.y = py;
+      c.addChild(circ, ini);
+    }
+  }
+
+  // full name anchored to the BOTTOM so it can never overlap the top index
+  const nameFs = Math.max(9, Math.min(14, w * 0.13, h * 0.22));
+  const name = new Text({
+    text: card.name,
+    style: { fill: CARD_INK, fontSize: nameFs, fontFamily: "system-ui", fontWeight: "700", wordWrap: true, wordWrapWidth: w - 10, align: "center" },
+  });
+  name.anchor.set(0.5, 1);
+  name.x = w / 2;
+  name.y = h - 5;
+  c.addChild(name);
+
+  if (opts.outline) {
+    const o = new Graphics();
+    o.roundRect(0, 0, w, h, 8).stroke({ width: 3, color: hex(opts.outline) });
+    c.addChild(o);
+  }
+
   if (opts.onClick) {
     g.eventMode = "static";
     g.cursor = "pointer";
@@ -232,10 +334,8 @@ function renderGame() {
       dish.cards.forEach((c, k) => {
         root.addChild(drawCardFace(zx + 4 + k * 46, dy + 14, 42, 34, c.id, s.catalog as any));
       });
-      // face-down secret marker
-      const sec = new Graphics();
-      sec.roundRect(zx + 4 + dish.cards.length * 46 + 4, dy + 14, 42, 34, 6).fill(hex(COLORS.special.secret_face_down)).stroke({ width: 2, color: hex("#0c1f15") });
-      root.addChild(sec);
+      // face-down secret marker (uniform back — identity hidden until scoring)
+      root.addChild(drawBackFace(zx + 4 + dish.cards.length * 46 + 4, dy + 14, 42, 34));
       dy += 56;
     });
   });
@@ -427,6 +527,7 @@ async function boot() {
   host.appendChild(app.canvas);
   root = new Container();
   app.stage.addChild(root);
+  await loadAssets();
   render();
 }
 
