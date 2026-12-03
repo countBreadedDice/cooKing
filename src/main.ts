@@ -22,13 +22,18 @@ import {
 } from "./engine";
 import { COLORS, contrast, categoryIcon } from "./theme";
 
-const W = 960;
-const H = 640;
+let W = 960;
+let H = 640;
 
 // App typeface (Black Chancery, self-hosted in public/fonts). Emoji icons need an
 // emoji-capable family so they render regardless of the display font.
 const FONT = `"Black Chancery", "Times New Roman", serif`;
 const EMOJI_FONT = `"Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", system-ui`;
+
+// On narrow/portrait viewports we switch to horizontal tabs so each section gets
+// the full screen instead of fighting for space.
+type Tab = "hand" | "meal" | "table" | "build";
+let activeTab: Tab = "hand";
 
 let app: Application;
 let root: Container;
@@ -355,6 +360,7 @@ function startGame(n: number) {
   );
   freshUI();
   passGate = false;
+  activeTab = "hand";
   screen = "game";
   render();
 }
@@ -375,80 +381,196 @@ function renderPassGate() {
   );
 }
 
-function renderGame() {
-  clear();
-  const s = state!;
-  const v = view(s, s.current);
-  // header
+// ---- Plates: the meal sits on plates in the centre of the table ----
+
+function drawPlate(x: number, y: number, w: number, h: number, labelText: string) {
+  const c = new Container();
+  c.x = x;
+  c.y = y;
+  const cy = h * 0.56;
+  const sh = new Graphics();
+  sh.ellipse(w / 2, cy + h * 0.08, w * 0.5, h * 0.16).fill({ color: 0x000000, alpha: 0.32 });
+  const rim = new Graphics();
+  rim.ellipse(w / 2, cy, w * 0.5, h * 0.34).fill(0xc9c2b0).stroke({ width: 2, color: 0x8c8470 });
+  const well = new Graphics();
+  well.ellipse(w / 2, cy, w * 0.4, h * 0.27).fill(0xefe9da).stroke({ width: 1, color: 0xd8d2c2 });
+  const t = new Text({ text: labelText, style: { fill: "#6b6450", fontSize: Math.max(12, h * 0.12), fontFamily: FONT, fontStyle: "italic", fontWeight: "700" } });
+  t.anchor.set(0.5);
+  t.x = w / 2;
+  t.y = h * 0.15;
+  c.addChild(sh, rim, well, t);
+  (c as any).well = { x: x + w / 2, y: y + cy };
+  return c;
+}
+
+function plateDishCards(plate: Container, dish: { cards: { id: string }[] } | undefined, cw: number) {
+  const well = (plate as any).well as { x: number; y: number };
+  const list = dish ? dish.cards : [];
+  const ch = Math.round(cw * 1.4);
+  const spacing = cw + 4;
+  const totalW = Math.max(0, list.length * spacing - 4);
+  const sx = well.x - totalW / 2;
+  const sy = well.y - ch / 2;
+  list.forEach((c, k) => root.addChild(drawCardFace(sx + k * spacing, sy, cw, ch, c.id, state!.catalog as any)));
+  if (dish) root.addChild(drawBackFace(sx + list.length * spacing + 4, sy, cw, ch));
+  else {
+    const e = new Text({ text: "empty", style: { fill: "#a79f87", fontSize: Math.max(10, ch * 0.2), fontFamily: FONT, fontStyle: "italic" } });
+    e.anchor.set(0.5);
+    e.x = well.x;
+    e.y = well.y;
+    root.addChild(e);
+  }
+}
+
+type GV = ReturnType<typeof view>;
+
+function renderHeader(v: GV) {
   root.addChild(label(20, 12, `${v.players[v.current].name}'s turn`, 22));
   root.addChild(label(20, 40, `Round ${v.round} / ${v.rounds}`, 14, "#cfcfcf"));
-  root.addChild(label(W - 220, 12, `Deck: ${v.deckCount}   Discard: ${v.discardCount}`, 14, "#cfcfcf"));
+  root.addChild(label(W - 260, 12, `Deck: ${v.deckCount}   Discard: ${v.discardCount}`, 14, "#cfcfcf"));
+}
 
-  // settings row (meal theme) — normal playing-card size
-  root.addChild(label(20, 58, "Settings (meal theme):", 14, "#f7dc6f"));
-  v.settings.forEach((c, i) => root.addChild(drawCardFace(20 + i * (SET_W + 8), 76, SET_W, SET_H, c.id, s.catalog as any)));
+function renderSettings() {
+  const v = view(state!, state!.current);
+  root.addChild(label(20, 56, "Settings (meal theme):", 14, "#f7dc6f"));
+  v.settings.forEach((c, i) => root.addChild(drawCardFace(20 + i * (SET_W + 8), 74, SET_W, SET_H, c.id, state!.catalog as any)));
+}
 
-  // table of public dishes (hidden during build to make room for controls)
-  const tableY = 200;
-  if (!buildMode) {
-    root.addChild(label(20, tableY - 4, "Table", 16));
+// The current player's three courses, plated and centred as the focal "meal".
+function renderMeal(v: GV, top: number, mobile: boolean, maxRightX = W, showOpp = !mobile) {
+  const me = v.players[v.current];
+  const headerH = mobile ? 0 : 52;
+  const settingsH = mobile ? 0 : SET_H + 26;
+  const handH = mobile ? 0 : HAND_H + 28;
+  const oppH = mobile ? 0 : Math.max(110, H * 0.2);
+  const mealTop = top + headerH + settingsH + 8;
+  const mealBottom = H - handH - oppH - 8;
+  const mealH = Math.max(120, mealBottom - mealTop);
+  const n = COURSES.length;
+  const gap = 18;
+  const areaW = maxRightX - 20;
+  const plateW = Math.min(300, (areaW - 40 - gap * (n - 1)) / n);
+  const plateH = Math.max(130, Math.min(mealH - 16, plateW * 0.82));
+  const totalW = n * plateW + gap * (n - 1);
+  const startX = 20 + (areaW - totalW) / 2;
+  const py = mealTop + (mealH - plateH) / 2;
+  COURSES.forEach((course, i) => {
+    const px = startX + i * (plateW + gap);
+    const plate = drawPlate(px, py, plateW, plateH, course);
+    root.addChild(plate);
+    const dish = me.dishes.find((d) => d.course === course);
+    const cw = Math.max(26, Math.min(DISH_W, (plateW * 0.66) / Math.max(1, dish ? dish.cards.length : 1)));
+    plateDishCards(plate, dish as any, cw);
+  });
+  if (showOpp) renderOpponents(v, mealBottom + 10, H - handH - 8 - (mealBottom + 10));
+}
+
+function renderOpponents(v: GV, top: number, height: number) {
+  const opps = v.players.filter((p) => p.pid !== v.current);
+  if (opps.length === 0 || height < 60) return;
+  root.addChild(label(20, top - 16, "Other players:", 13, "#cfcfcf"));
+  const colW = (W - 40) / opps.length;
+  opps.forEach((p, i) => {
+    const cx = 20 + i * colW;
+    const nm = label(0, 0, p.name, 13, "#aaddaa");
+    nm.anchor.set(0.5, 0);
+    nm.x = cx + colW / 2;
+    nm.y = top;
+    root.addChild(nm);
+    const mh = height - 16;
+    const pW = Math.min(colW * 0.9, 100);
+    const pH = Math.min(mh * 0.92, 72);
+    const g = 6;
+    const totalW = 3 * pW + 2 * g;
+    const sx = cx + (colW - totalW) / 2;
+    const py = top + 16 + (mh - pH) / 2;
     COURSES.forEach((course, ci) => {
-      const zx = 20 + ci * 310;
-      root.addChild(label(zx, tableY + 16, course, 14, "#cfcfcf"));
-      let dy = tableY + 36;
-      v.players.forEach((p) => {
-        const dish = p.dishes.find((d) => d.course === course);
-        if (!dish) return;
-        root.addChild(label(zx, dy, p.name + ":", 12, "#aaddaa"));
-        dish.cards.forEach((c, k) => {
-          root.addChild(drawCardFace(zx + 4 + k * (DISH_W + 4), dy + 14, DISH_W, DISH_H, c.id, s.catalog as any));
-        });
-        // face-down secret marker (uniform back — identity hidden until scoring)
-        root.addChild(drawBackFace(zx + 4 + dish.cards.length * (DISH_W + 4) + 4, dy + 14, DISH_W, DISH_H));
-        dy += 78;
-      });
+      const plate = drawPlate(sx + ci * (pW + g), py, pW, pH, course.slice(0, 3).toUpperCase());
+      root.addChild(plate);
+      const dish = p.dishes.find((d) => d.course === course);
+      const cw = Math.max(14, Math.min(30, (pW * 0.6) / Math.max(1, dish ? dish.cards.length : 1)));
+      plateDishCards(plate, dish as any, cw);
     });
-  }
+  });
+}
 
-  // instruction / phase area
-  const instY = buildMode ? 200 : 402;
-  if (buildMode) {
-    renderBuildControls(instY);
-  } else if (v.action === "none") {
-    root.addChild(label(20, instY, "1) DRAFT — tap one card in your hand to SCRAP (then draw 2).", 16, "#f7dc6f"));
-  } else if (v.action === "drafted") {
-    const canAny = v.canBuildCourses.length > 0;
-    root.addChild(label(20, instY, canAny ? "2) BUILD — make a dish, or just end your turn." : "Draft done. End your turn.", 16, "#f7dc6f"));
-    if (canAny) root.addChild(button(20, instY + 24, 150, 44, "Build a dish", () => { buildMode = true; render(); }, { fill: "#b87333" }));
-    root.addChild(button(220, instY + 24, 150, 44, "End turn", () => endTurnNow()));
-  } else {
-    root.addChild(label(20, instY, "Dish built! End your turn.", 16, "#f7dc6f"));
-    root.addChild(button(20, instY + 24, 150, 44, "End turn", () => endTurnNow()));
-  }
-
-  // hand (only current player's — privacy) — anchored to the bottom, normal card size
-  root.addChild(label(20, H - HAND_H - 26, buildMode ? "Your hand (tap to add to dish / set secret):" : "Your hand:", 14, "#cfcfcf"));
-  const handY = H - HAND_H - 14;
+function renderHand(v: GV, labelY: number, cardH: number) {
+  root.addChild(label(20, labelY, buildMode ? "Your hand (tap a card to add to dish / set secret):" : "Your hand:", 14, "#cfcfcf"));
   const gap = 8;
-  const step = Math.min(HAND_W + gap, (W - 40) / Math.max(1, v.hand.length));
+  const avail = W - 40;
+  const step = Math.min(HAND_W + gap, avail / Math.max(1, v.hand.length));
   const cw = Math.min(HAND_W, step - gap);
-  const ch = Math.round(cw * 1.4);
+  const ch = cardH;
+  const handY = labelY + 18;
   v.hand.forEach((c, i) => {
     const x = 20 + i * step;
     const isDish = selectedDish.has(c.instId);
     const isSecret = secretInstId === c.instId;
     const outline = isSecret ? "#d81b60" : isDish ? "#4fc3f7" : undefined;
     root.addChild(
-      drawCardFace(x, handY, cw, ch, c.id, s.catalog as any, {
+      drawCardFace(x, handY, cw, ch, c.id, state!.catalog as any, {
         outline,
         onClick: () => onHandClick(c.instId),
       }),
     );
   });
+}
 
+function renderTabs(top: number) {
+  const tabs: Tab[] = ["hand", "meal", "table", "build"];
+  const names: Record<Tab, string> = { hand: "Hand", meal: "Meal", table: "Table", build: "Build" };
+  const n = tabs.length;
+  const w = (W - 16) / n;
+  tabs.forEach((t, i) => {
+    const active = activeTab === t;
+    root.addChild(button(8 + i * w, top, w - 8, 38, names[t], () => { activeTab = t; render(); }, { fill: active ? "#b87333" : "#2e7d52" }));
+  });
+}
+
+function renderPhase(v: GV) {
+  const rx = Math.max(20, W - 360);
+  if (v.action === "none") {
+    root.addChild(label(rx, 56, "1) DRAFT — tap a hand card to SCRAP (then draw 2).", 14, "#f7dc6f"));
+  } else if (v.action === "drafted") {
+    const canAny = v.canBuildCourses.length > 0;
+    root.addChild(label(rx, 56, canAny ? "2) BUILD a dish, or end your turn." : "Draft done — end your turn.", 14, "#f7dc6f"));
+    if (canAny) root.addChild(button(rx, 78, 160, 40, "Build a dish", () => { buildMode = true; activeTab = "build"; render(); }, { fill: "#b87333" }));
+    root.addChild(button(rx + 170, 78, 150, 40, "End turn", () => endTurnNow()));
+  } else {
+    root.addChild(label(rx, 56, "Dish built! End your turn.", 14, "#f7dc6f"));
+    root.addChild(button(rx, 78, 150, 40, "End turn", () => endTurnNow()));
+  }
+}
+
+function renderGame() {
+  clear();
+  const v = view(state!, state!.current);
+  const mobile = W < 820;
+
+  if (mobile) {
+    renderTabs(8);
+    root.addChild(label(12, 52, `${v.players[v.current].name} · R${v.round}/${v.rounds} · Deck ${v.deckCount} · Discard ${v.discardCount}`, 13, "#cfcfcf"));
+    const top = 72;
+    if (activeTab === "hand") {
+      renderHand(v, top + 4, Math.min(HAND_H, Math.round(Math.min(HAND_W, (W - 40) / Math.max(1, v.hand.length)) * 1.4)));
+    } else if (activeTab === "meal") {
+      renderMeal(v, top, true);
+    } else if (activeTab === "table") {
+      renderOpponents(v, top + 16, H - top - 30);
+    } else {
+      renderBuildArea(v, 8, top, W - 16, H - top - 12, true);
+    }
+    return;
+  }
+
+  renderHeader(v);
+  renderSettings();
+  renderMeal(v, 0, false, buildMode ? W - 384 : W, !buildMode);
+  renderHand(v, H - HAND_H - 26, HAND_H);
   if (buildMode) {
-    // exit build mode
-    root.addChild(button(W - 170, instY, 150, 40, "Cancel build", () => { freshUI(); render(); }, { fill: "#7a3b3b" }));
+    renderBuildArea(v, W - 372, 60, 352, H - 120, false);
+  } else {
+    renderPhase(v);
   }
 }
 
@@ -476,50 +598,65 @@ function onHandClick(instId: string) {
   }
 }
 
-function renderBuildControls(instY: number) {
+function renderBuildArea(v: GV, x: number, y: number, w: number, h: number, mobile: boolean) {
   const s = state!;
-  const v = view(s, s.current);
   const min = s.rules.minDishCards;
-  // course buttons
-  root.addChild(label(20, instY, `Pick a course (${min}+ cards) and a secret, then announce.`, 15, "#f7dc6f"));
+  let yy = y + 6;
+  root.addChild(label(x, yy, `Pick a course (${min}+ cards) and a secret, then announce.`, 14, "#f7dc6f"));
+  yy += 26;
+  const btnW = Math.min(150, (w - 24) / 3);
   COURSES.forEach((course, i) => {
     const buildable = v.canBuildCourses.includes(course);
     root.addChild(
-      button(20 + i * 150, instY + 24, 140, 40, course, () => { selectedCourse = course; render(); }, {
+      button(x + i * (btnW + 6), yy, btnW, 40, course, () => { selectedCourse = course; render(); }, {
         fill: selectedCourse === course ? "#b87333" : "#2e7d52",
         enabled: buildable,
       }),
     );
   });
-  // secret controls
-  const sy = instY + 72;
+  yy += 50;
+  const halfW = Math.min(230, w);
   root.addChild(
-    button(20, sy, 200, 40, secretFromDeck ? "Secret: BLIND from deck ✓" : "Secret: blind from deck", () => {
+    button(x, yy, halfW, 40, secretFromDeck ? "Secret: BLIND from deck ✓" : "Secret: blind from deck", () => {
       secretFromDeck = !secretFromDeck;
       if (secretFromDeck) secretInstId = null;
       render();
     }, { fill: "#5a4a2a" }),
   );
   root.addChild(
-    button(240, sy, 200, 40, pickingSecret ? "Tap a hand card…" : "Secret: from hand", () => {
+    button(x + halfW + 8, yy, halfW, 40, pickingSecret ? "Tap a hand card…" : "Secret: from hand", () => {
       pickingSecret = !pickingSecret;
       secretFromDeck = false;
       render();
     }, { fill: "#5a2a4a" }),
   );
+  yy += 50;
   const secretLabel = secretFromDeck
     ? "Secret = blind draw from deck"
     : secretInstId
       ? `Secret = ${v.hand.find((c) => c.instId === secretInstId)?.name ?? "?"}`
       : "Secret = (not chosen)";
-  root.addChild(label(460, sy + 10, secretLabel, 13, "#cfcfcf"));
-
-  // announce
+  root.addChild(label(x, yy, secretLabel, 13, "#cfcfcf"));
+  yy += 22;
   const ready = Boolean(selectedDish.size >= min && selectedCourse && (secretFromDeck || secretInstId));
   root.addChild(
-    button(20, sy + 50, 200, 46, "Announce dish!", () => announceDish(), { fill: "#b87333", enabled: ready }),
+    button(x, yy, halfW, 46, "Announce dish!", () => announceDish(), { fill: "#b87333", enabled: ready }),
   );
-  root.addChild(label(240, sy + 64, `Selected: ${selectedDish.size} cards`, 13, "#cfcfcf"));
+  root.addChild(label(x + halfW + 8, yy + 16, `Selected: ${selectedDish.size} cards`, 13, "#cfcfcf"));
+  root.addChild(button(x + halfW + 8, yy, 120, 40, "Cancel", () => { freshUI(); render(); }, { fill: "#7a3b3b" }));
+
+  // live preview of the dish being plated
+  const dishCards = v.hand.filter((c) => selectedDish.has(c.instId)).map((c) => ({ id: c.id }));
+  const plateW = Math.min(220, w * 0.55);
+  const plateH = Math.max(120, Math.min(200, h - (yy - y) - 30));
+  if (plateW > 120 && (!mobile || true)) {
+    const px = x + w - plateW - 6;
+    const py = y + 6;
+    const plate = drawPlate(px, py, plateW, plateH, selectedCourse ?? "Your dish");
+    root.addChild(plate);
+    const cw = Math.max(22, Math.min(DISH_W, (plateW * 0.66) / Math.max(1, dishCards.length)));
+    plateDishCards(plate, dishCards.length ? { cards: dishCards } : undefined, cw);
+  }
 }
 
 function announceDish() {
@@ -580,6 +717,8 @@ function renderVerdict() {
 // Render dispatcher
 // ---------------------------------------------------------------------------
 function render() {
+  W = app.screen.width;
+  H = app.screen.height;
   cards.length = 0; // ticker only animates cards from the current screen
   if (screen === "start") return renderStart();
   if (screen === "verdict") return renderVerdict();
@@ -602,7 +741,9 @@ async function loadFonts() {
 
 async function boot() {
   app = new Application();
-  await app.init({ width: W, height: H, background: hex(COLORS.special.table_felt), antialias: true });
+  await app.init({ background: hex(COLORS.special.table_felt), antialias: true, resizeTo: window });
+  W = app.screen.width;
+  H = app.screen.height;
   const host = document.getElementById("app")!;
   host.appendChild(app.canvas);
   root = new Container();
@@ -611,6 +752,7 @@ async function boot() {
     const t = performance.now();
     for (const a of cards) animateCard(a, t);
   });
+  window.addEventListener("resize", () => render());
   await loadFonts();
   render();
 }
