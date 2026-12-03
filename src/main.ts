@@ -144,7 +144,9 @@ function drawBackdrop() {
     backdropH = H;
     g.destroy();
   }
-  root.addChild(new Sprite(backdropTex));
+  const bg = new Sprite(backdropTex);
+  bg.eventMode = "none"; // backdrop must never intercept pointer events
+  root.addChild(bg);
 }
 
 function button(
@@ -416,48 +418,58 @@ function drawCardFace(
 function renderStart() {
   clear();
   drawBackdrop();
-  root.addChild(label(W / 2, 90, "cooKING — draft & build", 30, "#f5f5f5", "center"));
-  root.addChild(label(W / 2, 150, "How many chefs at the table?", 18, "#f5f5f5", "center"));
-  // centre the row of chef-count buttons
-  const bw = 80, bh = 50, step = 100;
+  root.addChild(label(W / 2, 64, "cooKING — draft & build", 30, "#f5f5f5", "center"));
+
+  // 1) Number of chefs (2–8)
+  root.addChild(label(W / 2, 116, "How many chefs at the table?", 18, "#f5f5f5", "center"));
+  const bw = 64, bh = 48, step = 76;
   const startX = (W - (7 * bw + 6 * (step - bw))) / 2;
   const row = new Container();
   for (let n = 2; n <= 8; n++) {
-    const b = button(startX + (n - 2) * step, 200, bw, bh, String(n), () => {
+    row.addChild(button(startX + (n - 2) * step, 146, bw, bh, String(n), () => {
       numPlayers = n;
       renderStart();
-    }, { fill: n === numPlayers ? "#b87333" : "#2e7d52" });
-    row.addChild(b);
+    }, { fill: n === numPlayers ? "#b87333" : "#2e7d52" }));
   }
   root.addChild(row);
 
-  // Per-seat toggles: tap a seat to switch it between "You" (human) and a CPU chef.
-  const labelY = 268;
-  root.addChild(label(W / 2, labelY - 18, "Tap a seat to toggle its chef (You / CPU):", 13, "#cfcfcf", "center"));
-  const tw = Math.min(96, (W - 48) / numPlayers);
-  const gap = 6;
+  // 2) Per-seat You / CPU toggle — one for every seat. Tap to flip it.
+  root.addChild(label(W / 2, 232, "Tap a seat to make it a CPU chef (otherwise it's you):", 14, "#cfcfcf", "center"));
+  const tw = Math.min(140, (W - 60) / numPlayers);
+  const gap = 8;
   const totW = numPlayers * tw + (numPlayers - 1) * gap;
   const tx = W / 2 - totW / 2;
   for (let i = 0; i < numPlayers; i++) {
     const isAI = playerAI[i];
     root.addChild(
-      button(tx + i * (tw + gap), labelY, tw, 40, `P${i + 1} ${isAI ? "CPU" : "You"}`, () => {
-        playerAI[i] = !playerAI[i];
-        renderStart();
-      }, { fill: isAI ? "#2f6f9b" : "#2e7d52" }),
+      button(
+        tx + i * (tw + gap),
+        262,
+        tw,
+        44,
+        `Seat ${i + 1}: ${isAI ? "CPU" : "You"}`,
+        () => {
+          playerAI[i] = !playerAI[i];
+          renderStart();
+        },
+        { fill: isAI ? "#2f6f9b" : "#2e7d52" },
+      ),
     );
   }
 
+  // 3) Start
   root.addChild(
-    button(W / 2 - 90, 330, 180, 56, "Start cooking", () => startGame(numPlayers), { fill: "#b87333" }),
+    button(W / 2 - 95, 344, 190, 56, "Start cooking", () => startGame(numPlayers), { fill: "#b87333" }),
   );
+
+  // 4) Rules reminder
   const rules = [
     "Rules: 3 theme chips set each course's meal. Each turn draft (scrap 1, draw 2),",
     "then (from round 2) build a dish of 3+ cards for a course and add a face-down",
     "secret. If the secret matches your dish at scoring, you lose 5 points.",
     "CPU chefs cook automatically (heuristic AI); you just watch or pass the device.",
   ];
-  rules.forEach((line, i) => root.addChild(label(W / 2, 430 + i * 20, line, 13, "#cfcfcf", "center")));
+  rules.forEach((line, i) => root.addChild(label(W / 2, 436 + i * 20, line, 13, "#cfcfcf", "center")));
 }
 
 function startGame(n: number) {
