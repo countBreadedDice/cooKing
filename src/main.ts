@@ -52,6 +52,10 @@ let selectedDish = new Set<string>();
 let selectedCourse: Course | null = null;
 let secretFromDeck = false;
 let secretInstId: string | null = null;
+// Build happens in two clear steps: compose the dish, then — only after it is
+// proposed — choose its secret. This keeps the "what is the secret?" question
+// from competing with the dish assembly.
+let buildStep: "compose" | "secret" = "compose";
 
 function hex(s: string): number {
   return parseInt(s.replace("#", ""), 16);
@@ -64,6 +68,7 @@ function freshUI() {
   selectedCourse = null;
   secretFromDeck = false;
   secretInstId = null;
+  buildStep = "compose";
 }
 
 function clear() {
@@ -487,6 +492,7 @@ function renderMeal(v: GV, top: number, mobile: boolean, maxRightX = W, showOpp 
     const buildable = v.canBuildCourses.includes(course);
     const plate = drawPlate(px, py, plateW, plateH, course, buildable ? () => {
       selectedCourse = course;
+      buildStep = "compose";
       buildMode = true;
       activeTab = "build";
       render();
@@ -534,7 +540,14 @@ function renderOpponents(v: GV, top: number, height: number) {
 }
 
 function renderHand(v: GV, labelY: number, cardH: number) {
-  root.addChild(label(20, labelY, buildMode ? "Your hand (tap a card to add to dish / set secret):" : "Your hand:", 14, "#cfcfcf"));
+  const handHint = buildMode
+    ? buildStep === "secret" && pickingSecret
+      ? "Your hand — tap a card to make it the SECRET:"
+      : buildStep === "secret"
+        ? "Your hand — (secret picked; you may go back to edit the dish)"
+        : "Your hand — tap cards to add them to the dish:"
+    : "Your hand:";
+  root.addChild(label(20, labelY, handHint, 14, "#cfcfcf"));
   const gap = 8;
   const avail = W - 40;
   const step = Math.min(HAND_W + gap, avail / Math.max(1, v.hand.length));
@@ -573,7 +586,7 @@ function renderPhase(v: GV) {
   } else if (v.action === "drafted") {
     const canAny = v.canBuildCourses.length > 0;
     root.addChild(label(rx, 56, canAny ? "2) BUILD a dish, or end your turn." : "Draft done — end your turn.", 14, "#f7dc6f"));
-    if (canAny) root.addChild(button(rx, 78, 160, 40, "Build a dish", () => { buildMode = true; activeTab = "build"; render(); }, { fill: "#b87333" }));
+    if (canAny) root.addChild(button(rx, 78, 160, 40, "Build a dish", () => { buildStep = "compose"; buildMode = true; activeTab = "build"; render(); }, { fill: "#b87333" }));
     root.addChild(button(rx + 170, 78, 150, 40, "End turn", () => endTurnNow()));
   } else {
     root.addChild(label(rx, 56, "Dish built! End your turn.", 14, "#f7dc6f"));
@@ -624,6 +637,18 @@ function onHandClick(instId: string) {
     return;
   }
   if (s.action === "drafted" && buildMode) {
+    if (buildStep === "secret") {
+      // In the secret step a hand tap only ever sets the secret (if picking one).
+      if (pickingSecret) {
+        secretInstId = instId;
+        secretFromDeck = false;
+        pickingSecret = false;
+        selectedDish.delete(instId); // a card can't be both dish and secret
+        render();
+      }
+      return;
+    }
+    // compose step: tapping a hand card toggles it into/out of the dish
     if (pickingSecret) {
       secretInstId = instId;
       secretFromDeck = false;
@@ -642,35 +667,68 @@ function onHandClick(instId: string) {
 function renderBuildArea(v: GV, x: number, y: number, w: number, h: number, mobile: boolean) {
   const s = state!;
   const min = s.rules.minDishCards;
-  root.addChild(label(x + w / 2, y + 4, `Pick a course (${min}+ cards) and a secret, then announce.`, 14, "#f7dc6f", "center"));
-
-  // course buttons (centered row above the plate)
-  const btnW = Math.min(150, (w - 24) / 3);
-  const courseRowW = btnW * 3 + 12;
-  const courseX0 = x + (w - courseRowW) / 2;
-  COURSES.forEach((course, i) => {
-    const buildable = v.canBuildCourses.includes(course);
-    root.addChild(
-      button(courseX0 + i * (btnW + 6), y + 26, btnW, 40, course, () => { selectedCourse = course; render(); }, {
-        fill: selectedCourse === course ? "#b87333" : "#2e7d52",
-        enabled: buildable,
-      }),
-    );
-  });
-
-  // the dish in the making — a big plate in the CENTRE of the screen
-  const dishTop = y + 66;
-  const dishH = Math.max(90, Math.min(220, h - 184));
-  const dishW = Math.min(380, w * 0.6);
-  const dishX = x + (w - dishW) / 2;
   const dishCards = v.hand.filter((c) => selectedDish.has(c.instId)).map((c) => ({ id: c.id }));
+
+  if (buildStep === "compose") {
+    root.addChild(label(x + w / 2, y + 4, `Build a dish — pick a course, then add ${min}+ cards from your hand.`, 14, "#f7dc6f", "center"));
+
+    // course buttons (centered row above the plate)
+    const btnW = Math.min(150, (w - 24) / 3);
+    const courseRowW = btnW * 3 + 12;
+    const courseX0 = x + (w - courseRowW) / 2;
+    COURSES.forEach((course, i) => {
+      const buildable = v.canBuildCourses.includes(course);
+      root.addChild(
+        button(courseX0 + i * (btnW + 6), y + 26, btnW, 40, course, () => { selectedCourse = course; render(); }, {
+          fill: selectedCourse === course ? "#b87333" : "#2e7d52",
+          enabled: buildable,
+        }),
+      );
+    });
+
+    // the dish in the making — a big plate in the CENTRE of the screen
+    const dishTop = y + 66;
+    const dishH = Math.max(90, Math.min(220, h - 184));
+    const dishW = Math.min(380, w * 0.6);
+    const dishX = x + (w - dishW) / 2;
+    const plate = drawPlate(dishX, dishTop, dishW, dishH, selectedCourse ?? "Your dish");
+    root.addChild(plate);
+    const cw = Math.max(22, Math.min(DISH_W, (dishW * 0.6) / Math.max(1, dishCards.length)));
+    plateDishCards(plate, dishCards.length ? { cards: dishCards } : undefined, cw);
+
+    // propose + cancel below the plate (no secret yet)
+    const cY = dishTop + dishH + 10;
+    const composed = Boolean(selectedCourse && selectedDish.size >= min);
+    const rowW = 300;
+    const bx = x + (w - rowW) / 2;
+    root.addChild(
+      button(bx, cY + 66, 170, 46, "Propose dish", () => {
+        secretFromDeck = false;
+        secretInstId = null;
+        pickingSecret = false;
+        buildStep = "secret";
+        render();
+      }, { fill: "#b87333", enabled: composed }),
+    );
+    root.addChild(button(bx + 180, cY + 70, 120, 40, "Cancel", () => { freshUI(); render(); }, { fill: "#7a3b3b" }));
+    return;
+  }
+
+  // ---- SECRET step: only asked AFTER the dish is proposed ----
+  root.addChild(label(x + w / 2, y + 4, `Your ${selectedCourse} dish (${selectedDish.size} cards) — now choose its secret.`, 14, "#f7dc6f", "center"));
+
+  // compact reminder of the composed dish, centered
+  const dishTop = y + 50;
+  const dishH = Math.max(80, Math.min(160, h - 260));
+  const dishW = Math.min(300, w * 0.5);
+  const dishX = x + (w - dishW) / 2;
   const plate = drawPlate(dishX, dishTop, dishW, dishH, selectedCourse ?? "Your dish");
   root.addChild(plate);
-  const cw = Math.max(22, Math.min(DISH_W, (dishW * 0.6) / Math.max(1, dishCards.length)));
+  const cw = Math.max(18, Math.min(DISH_W, (dishW * 0.6) / Math.max(1, dishCards.length)));
   plateDishCards(plate, dishCards.length ? { cards: dishCards } : undefined, cw);
 
-  // controls BELOW the plate (no overlap): secret toggles, label, announce, cancel
-  const cY = dishTop + dishH + 10;
+  // secret options below the reminder plate
+  const cY = dishTop + dishH + 14;
   const halfW = Math.min(220, (w - 24) / 2);
   const secX0 = x + (w - (halfW * 2 + 8)) / 2;
   root.addChild(
@@ -694,13 +752,13 @@ function renderBuildArea(v: GV, x: number, y: number, w: number, h: number, mobi
       : "Secret = (not chosen)";
   root.addChild(label(x + w / 2, cY + 48, secretLabel, 13, "#cfcfcf", "center"));
 
-  const ready = Boolean(selectedDish.size >= min && selectedCourse && (secretFromDeck || secretInstId));
-  const btnRowW = 300;
-  const btnX0 = x + (w - btnRowW) / 2;
+  const ready = Boolean(secretFromDeck || secretInstId);
+  const rowW = 320;
+  const bx = x + (w - rowW) / 2;
   root.addChild(
-    button(btnX0, cY + 66, 170, 46, "Announce dish!", () => announceDish(), { fill: "#b87333", enabled: ready }),
+    button(bx, cY + 66, 170, 46, "Announce dish!", () => announceDish(), { fill: "#b87333", enabled: ready }),
   );
-  root.addChild(button(btnX0 + 180, cY + 70, 120, 40, "Cancel", () => { freshUI(); render(); }, { fill: "#7a3b3b" }));
+  root.addChild(button(bx + 200, cY + 70, 120, 40, "Back", () => { buildStep = "compose"; render(); }, { fill: "#2e4a6b" }));
 }
 
 function announceDish() {
