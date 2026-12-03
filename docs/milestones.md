@@ -1,9 +1,9 @@
 # cooKING — Milestones (v2.0, web / PixiJS)
 
 v2.0 is a **full redesign** of the rules (draft-and-build) and a **stack change**
-to TypeScript + PixiJS + Vite. The original Python engine/ui (v1) has been removed
-from the repo. The 400-card deck (`data/cards.json`) and the engine-purity
-invariants carry over.
+to TypeScript + PixiJS + Vite. The earlier v1 implementation has been removed from
+the repo. The 400-card deck (`data/cards.json`) and the engine-purity invariants
+carry over.
 
 | # | Milestone | Status | Depends on |
 |---|---|---|---|

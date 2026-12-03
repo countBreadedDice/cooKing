@@ -26,7 +26,7 @@ That separation worked well; keep using it.
    from `docs/milestones.md`.
 3. **Verification**: after engine work, run `npm test` (vitest); balance
    questions are explored via the engine's `playAIGame`/`playRandomGame` helpers in
-   the test suite, not a separate Python tool.
+   the test suite, not a separate tool.
 
 ## House rules for any agent working in this repo
 
@@ -34,7 +34,8 @@ That separation worked well; keep using it.
    wins until the owner changes the spec.
 2. **The Decision Log (plan.md §5) is sacred.** The chaotic rules (secret,
    retroactive, category-wide Whims; vulnerable blind draws) are deliberate
-   owner choices — do not "fix" them without `sim.py` evidence.
+   owner choices — do not "fix" them without evidence from the engine's
+   simulation helpers (`playAIGame` / `playRandomGame`).
 3. **`src/engine.ts` stays pure:** no PixiJS imports, no I/O, no ambient
    randomness (seeded RNG). This is what makes the tests and a future multiplayer
    server possible.
