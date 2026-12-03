@@ -15,6 +15,8 @@ import {
   endTurn,
   canBuild,
   scoreGame,
+  aiChooseDraftScrap,
+  aiChooseBuild,
   loadCatalog,
   loadRules,
   COURSES,
@@ -45,6 +47,12 @@ type Screen = "start" | "game" | "verdict";
 let screen: Screen = "start";
 let passGate = false; // hide the next player's hand until tapped
 let numPlayers = 2;
+// which seats are driven by the heuristic AI (true = CPU chef). Default all human
+// (classic hotseat); tap a seat on the start screen to make it a CPU chef.
+let playerAI: boolean[] = [false, false, false, false, false, false, false, false];
+// when it is a CPU seat's turn we auto-play it with a short "thinking" beat
+let aiThinking = false;
+let aiStatus = "";
 
 // build-mode selection
 let buildMode = false;
@@ -422,29 +430,43 @@ function renderStart() {
     row.addChild(b);
   }
   root.addChild(row);
+
+  // Per-seat toggles: tap a seat to switch it between "You" (human) and a CPU chef.
+  const labelY = 268;
+  root.addChild(label(W / 2, labelY - 18, "Tap a seat to toggle its chef (You / CPU):", 13, "#cfcfcf", "center"));
+  const tw = Math.min(96, (W - 48) / numPlayers);
+  const gap = 6;
+  const totW = numPlayers * tw + (numPlayers - 1) * gap;
+  const tx = W / 2 - totW / 2;
+  for (let i = 0; i < numPlayers; i++) {
+    const isAI = playerAI[i];
+    root.addChild(
+      button(tx + i * (tw + gap), labelY, tw, 40, `P${i + 1} ${isAI ? "CPU" : "You"}`, () => {
+        playerAI[i] = !playerAI[i];
+        renderStart();
+      }, { fill: isAI ? "#2f6f9b" : "#2e7d52" }),
+    );
+  }
+
   root.addChild(
-    button(W / 2 - 90, 300, 180, 56, "Start cooking", () => startGame(numPlayers), { fill: "#b87333" }),
+    button(W / 2 - 90, 330, 180, 56, "Start cooking", () => startGame(numPlayers), { fill: "#b87333" }),
   );
   const rules = [
     "Rules: 3 theme chips set each course's meal. Each turn draft (scrap 1, draw 2),",
     "then (from round 2) build a dish of 3+ cards for a course and add a face-down",
     "secret. If the secret matches your dish at scoring, you lose 5 points.",
+    "CPU chefs cook automatically (heuristic AI); you just watch or pass the device.",
   ];
-  rules.forEach((line, i) => root.addChild(label(W / 2, 400 + i * 20, line, 13, "#cfcfcf", "center")));
+  rules.forEach((line, i) => root.addChild(label(W / 2, 430 + i * 20, line, 13, "#cfcfcf", "center")));
 }
 
 function startGame(n: number) {
-  state = newGame(
-    Array.from({ length: n }, (_, i) => `Player ${i + 1}`),
-    loadCatalog(),
-    loadRules(),
-    1,
-  );
+  const names = Array.from({ length: n }, (_, i) => (playerAI[i] ? `ChefBot ${i + 1}` : `Player ${i + 1}`));
+  state = newGame(names, loadCatalog(), loadRules(), 1, playerAI.slice(0, n));
   freshUI();
-  passGate = false;
   activeTab = "hand";
   screen = "game";
-  render();
+  beginTurn();
 }
 
 // ---------------------------------------------------------------------------
@@ -1044,19 +1066,86 @@ function drawServeToast() {
 }
 
 function endTurnNow() {
+  beginTurn();
+}
+
+// Advance to the current player. If it's a CPU seat, auto-play it on a short beat;
+// if it's a human, show the pass-the-device gate for the next player.
+function beginTurn() {
   const s = state!;
-  endTurn(s);
   if (s.phase === "done") {
     freshUI();
     screen = "verdict";
     render();
     return;
   }
-  const next = s.players[s.current].name;
-  passGate = true;
-  freshUI();
-  showToast(`Over to ${next}`);
+  const p = s.players[s.current];
+  if (p.isAI) {
+    aiThinking = true;
+    passGate = false;
+    aiStatus = `${p.name} is cooking…`;
+    render();
+    setTimeout(stepAI, 750);
+  } else {
+    aiThinking = false;
+    passGate = true;
+    freshUI();
+    showToast(`Over to ${p.name}`);
+  }
 }
+
+// The CPU seat plays its whole turn: draft, then (from round 2) build, then end.
+function stepAI() {
+  const s = state!;
+  const pid = s.current;
+  if (s.action === "none") {
+    applyDraft(s, aiChooseDraftScrap(s, pid));
+    aiStatus = `${s.players[pid].name} scrapped a card · drew 2`;
+    render();
+    setTimeout(afterAIBuild, 800);
+    return;
+  }
+  afterAIBuild();
+}
+
+function afterAIBuild() {
+  const s = state!;
+  const pid = s.current;
+  if (s.round >= s.rules.buildFromRound) {
+    const build = aiChooseBuild(s, pid);
+    if (build) {
+      try {
+        applyBuild(s, build);
+        aiStatus = `${s.players[pid].name} served a ${build.course} dish`;
+      } catch {
+        aiStatus = `${s.players[pid].name} skipped building`;
+      }
+      render();
+      setTimeout(finishAITurn, 900);
+      return;
+    }
+  }
+  finishAITurn();
+}
+
+function finishAITurn() {
+  const s = state!;
+  endTurn(s);
+  beginTurn();
+}
+
+// Shown while a CPU seat is taking its turn, instead of the full game board.
+function renderAITurn() {
+  clear();
+  drawBackdrop();
+  const s = state!;
+  const p = s.players[s.current];
+  root.addChild(label(W / 2, H / 2 - 50, `${p.name} is cooking…`, 30, "#f7dc6f", "center"));
+  root.addChild(label(W / 2, H / 2, aiStatus, 18, "#f5f5f5", "center"));
+  root.addChild(label(W / 2, H / 2 + 36, `Round ${s.round} / ${s.rules.rounds}`, 14, "#cfcfcf", "center"));
+  drawServeToast();
+}
+
 
 // ---------------------------------------------------------------------------
 // Verdict screen
@@ -1099,6 +1188,7 @@ function render() {
   if (screen === "start") r = renderStart();
   else if (screen === "verdict") r = renderVerdict();
   else if (passGate) r = renderPassGate();
+  else if (aiThinking) r = renderAITurn();
   else r = renderGame();
   // Present the new scene immediately. The animation ticker is usually stopped
   // when idle, so without this the freshly built scene wouldn't show until the

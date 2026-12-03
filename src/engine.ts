@@ -54,6 +54,8 @@ export interface PlayerState {
   name: string;
   hand: CardInstance[];
   dishes: Dish[];
+  /** true when this seat is driven by the heuristic AI rather than a human */
+  isAI: boolean;
 }
 
 export interface Points {
@@ -215,12 +217,13 @@ export function newGame(
   catalog: Card[] = loadCatalog(),
   rules: Rules = loadRules(),
   seed = 1,
+  ai: boolean[] = [],
 ): GameState {
   if (playerNames.length < 2 || playerNames.length > 8) {
     throw new Error("cooKING supports 2-8 players");
   }
   const state: GameState = {
-    players: playerNames.map((name, pid) => ({ pid, name, hand: [], dishes: [] })),
+    players: playerNames.map((name, pid) => ({ pid, name, hand: [], dishes: [], isAI: ai[pid] ?? false })),
     catalog: Object.fromEntries(catalog.map((c) => [c.id, c])),
     chips: [],
     themeChips: {} as Record<Course, Chip>,
@@ -365,7 +368,13 @@ export function applyBuild(state: GameState, input: BuildInput): GameState {
 }
 
 export function endTurn(state: GameState): GameState {
-  if (state.action === "none") throw new Error("must draft before ending turn");
+  const p = state.players[state.current];
+  // A turn that did nothing is illegal *unless* the player couldn't have drafted
+  // at all (empty hand, deck exhausted). In that rare case they are forced to pass
+  // rather than soft-locking the game.
+  if (state.action === "none" && p.hand.length >= state.rules.draftScrap) {
+    throw new Error("must draft before ending turn");
+  }
   const n = state.players.length;
   if (state.current < n - 1) {
     state.current += 1;
@@ -381,8 +390,151 @@ export function endTurn(state: GameState): GameState {
 }
 
 // --------------------------------------------------------------------------
-// View (per-player privacy)
+// AI opponents (heuristic, pure, seeded)
 // --------------------------------------------------------------------------
+// The AI only reads its own player's hand and public state (exactly what a human
+// seat sees), so it never "cheats" by peeking at other hands. All randomness goes
+// through the seeded RNG, so an AI game is fully deterministic for a given seed.
+
+// How useful a hand card is to this player, judged by the theme chips of courses
+// they have not yet cooked. The chip's exact ingredient is worth most.
+function cardUsefulness(state: GameState, pid: number, card: Card): number {
+  const p = state.players[pid];
+  const unbuilt = COURSES.filter((c) => !p.dishes.some((d) => d.course === c));
+  let score = 0;
+  for (const course of unbuilt) {
+    const chip = state.themeChips[course];
+    if (!chip) continue;
+    if (card.id === chip.ingredientId) score += 5;
+    else if (card.categories.includes(chip.category)) score += 3;
+  }
+  // equipment has no category but is flexible filler — keep a little value
+  if (card.categories.length === 0) score += 1;
+  return score;
+}
+
+export function aiChooseDraftScrap(state: GameState, pid: number): string {
+  const p = state.players[pid];
+  let worst = p.hand[0];
+  let worstScore = Infinity;
+  const tied: typeof p.hand = [];
+  for (const inst of p.hand) {
+    const u = cardUsefulness(state, pid, state.catalog[inst.cardId]);
+    if (u < worstScore) {
+      worstScore = u;
+      worst = inst;
+      tied.length = 0;
+      tied.push(inst);
+    } else if (u === worstScore) {
+      tied.push(inst);
+    }
+  }
+  // tie-break randomly (seeded) so AIs don't all play identically
+  return tied[Math.floor(rand(state) * tied.length)].instId;
+}
+
+export function aiChooseBuild(state: GameState, pid: number): BuildInput | null {
+  const p = state.players[pid];
+  const min = state.rules.minDishCards;
+  const candidates = COURSES.filter((c) => canBuild(state, c));
+  if (candidates.length === 0) return null;
+
+  // pick the course whose chip the hand best supports (most matching cards)
+  let best: Course | null = null;
+  let bestCount = -1;
+  for (const course of candidates) {
+    const chip = state.themeChips[course];
+    const count = p.hand.filter((i) =>
+      chip && (i.cardId === chip.ingredientId || state.catalog[i.cardId].categories.includes(chip.category)),
+    ).length;
+    if (count > bestCount) {
+      bestCount = count;
+      best = course;
+    }
+  }
+  if (!best) return null;
+  const chip = state.themeChips[best]!;
+
+  // Conserve cards: build the minimum-size dish until only one course remains,
+  // then go large (up to 5) for the feast bonus on the final plate. This stops the
+  // AI from emptying its hand on the first two dishes and being unable to cook the
+  // third course.
+  const remainingCourses = COURSES.filter((c) => !p.dishes.some((d) => d.course === c)).length;
+  const maxDish = remainingCourses > 1 ? min : 5;
+
+  // dish cards: chip-matchers first (for the bonus), then fill with others
+  const handEntries = p.hand.map((i) => ({ instId: i.instId, card: state.catalog[i.cardId] }));
+  const matchers = handEntries.filter(
+    (e) => e.card.id === chip.ingredientId || e.card.categories.includes(chip.category),
+  );
+  const others = handEntries.filter((e) => !matchers.includes(e));
+  let chosen = [...matchers];
+  for (const o of others) {
+    if (chosen.length >= maxDish) break;
+    chosen.push(o);
+  }
+  if (chosen.length < min) return null;
+  chosen = chosen.slice(0, Math.max(min, Math.min(maxDish, chosen.length)));
+
+  const chosenInstIds = new Set(chosen.map((c) => c.instId));
+  const chosenCats = new Set(chosen.flatMap((c) => c.card.categories));
+
+  // Secret: prefer a BLIND deck draw so we don't spend a hand card (keeps the hand
+  // healthy enough to cook the remaining courses). Only fall back to a hand card —
+  // ideally one that can't "belong" to the dish — when the deck is empty.
+  let secretSource: "hand" | "deck";
+  let secretInstId: string | undefined;
+  if (state.deck.length > 0) {
+    secretSource = "deck";
+    secretInstId = undefined;
+  } else {
+    const safe = p.hand.filter(
+      (i) =>
+        !chosenInstIds.has(i.instId) &&
+        state.catalog[i.cardId].id !== chip.ingredientId &&
+        state.catalog[i.cardId].categories.every((cat) => !chosenCats.has(cat)),
+    );
+    if (safe.length > 0) {
+      secretSource = "hand";
+      secretInstId = safe[Math.floor(rand(state) * safe.length)].instId;
+    } else {
+      const fallback = p.hand.find((i) => !chosenInstIds.has(i.instId));
+      if (!fallback) return null;
+      secretSource = "hand";
+      secretInstId = fallback.instId;
+    }
+  }
+
+  return { course: best, cardInstIds: chosen.map((c) => c.instId), secretSource, secretInstId };
+}
+
+// Convenience for sims/tests: play one full game where every seat uses the
+// heuristic AI. Deterministic for a given seed.
+export function playAIGame(
+  playerNames: string[],
+  rules: Rules = loadRules(),
+  seed = 1,
+): GameState {
+  const state = newGame(playerNames, loadCatalog(), rules, seed, playerNames.map(() => true));
+  let guard = 0;
+  while (state.phase === "playing") {
+    const pid = state.current;
+    if (canDraft(state)) applyDraft(state, aiChooseDraftScrap(state, pid));
+    if (state.round >= state.rules.buildFromRound) {
+      const build = aiChooseBuild(state, pid);
+      if (build) {
+        try {
+          applyBuild(state, build);
+        } catch {
+          /* skip an unbuildable turn */
+        }
+      }
+    }
+    endTurn(state);
+    if (++guard > 10000) throw new Error("AI game did not terminate");
+  }
+  return state;
+}
 
 export interface PublicCard {
   id: string;

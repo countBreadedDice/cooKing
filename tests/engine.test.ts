@@ -10,6 +10,9 @@ import {
   canDraft,
   scoreGame,
   playRandomGame,
+  playAIGame,
+  aiChooseDraftScrap,
+  aiChooseBuild,
   loadCatalog,
   loadRules,
   COURSES,
@@ -229,5 +232,70 @@ describe("full game", () => {
       totalTurns++;
     }
     expect(totalTurns).toBe(100);
+  });
+});
+
+describe("AI opponents", () => {
+  it("playAIGame completes to 'done' for 2–8 players and stays within card bounds", () => {
+    for (let n = 2; n <= 8; n++) {
+      const s = playAIGame(Array.from({ length: n }, (_, i) => `AI${i}`), rules, 7);
+      expect(s.phase).toBe("done");
+      let accounted = 0;
+      for (const p of s.players) {
+        accounted += p.hand.length;
+        for (const d of p.dishes) accounted += d.cardIds.length + 1;
+      }
+      accounted += s.deck.length + s.discard.length;
+      expect(accounted).toBe(400);
+    }
+  });
+
+  it("AI games are deterministic for a given seed", () => {
+    const a = playAIGame(["A", "B", "C"], rules, 99);
+    const b = playAIGame(["A", "B", "C"], rules, 99);
+    const sa = scoreGame(a).map((p) => p.total);
+    const sb = scoreGame(b).map((p) => p.total);
+    expect(sa).toEqual(sb);
+  });
+
+  it("AI builds dishes and exercises every course over a 10-round game", () => {
+    const s = playAIGame(["A", "B"], rules, 11);
+    // every course is cooked by someone (the meal themes are actually pursued)
+    const builtCourses = new Set(s.players.flatMap((p) => p.dishes.map((d) => d.course)));
+    expect(builtCourses).toEqual(new Set(COURSES));
+    // the AI actually builds — each player completes at least one dish on average
+    expect(s.players.reduce((n, p) => n + p.dishes.length, 0)).toBeGreaterThanOrEqual(s.players.length);
+  });
+
+  it("AI draft/build decisions are always legal", () => {
+    const s = newGame(["A", "B"], catalog, rules, 5, [true, true]);
+    let guard = 0;
+    while (s.phase === "playing") {
+      const pid = s.current;
+      if (canDraft(s)) {
+        const scrap = aiChooseDraftScrap(s, pid);
+        const handIds = s.players[pid].hand.map((c) => c.instId);
+        expect(handIds).toContain(scrap);
+        applyDraft(s, scrap);
+      }
+      if (s.round >= s.rules.buildFromRound) {
+        const build = aiChooseBuild(s, pid);
+        if (build) {
+          const handIds = new Set(s.players[pid].hand.map((c) => c.instId));
+          expect(build.cardInstIds.length).toBeGreaterThanOrEqual(s.rules.minDishCards);
+          expect(new Set(build.cardInstIds).size).toBe(build.cardInstIds.length);
+          for (const id of build.cardInstIds) expect(handIds.has(id)).toBe(true);
+          expect(s.players[pid].dishes.some((d) => d.course === build.course)).toBe(false);
+        }
+      }
+      endTurn(s);
+      if (++guard > 10000) throw new Error("did not terminate");
+    }
+  });
+
+  it("AI games are deterministic for a given seed (re-run sanity)", () => {
+    const a = playAIGame(["A", "B", "C", "D"], rules, 2024);
+    const b = playAIGame(["A", "B", "C", "D"], rules, 2024);
+    expect(scoreGame(a).map((p) => p.total)).toEqual(scoreGame(b).map((p) => p.total));
   });
 });
