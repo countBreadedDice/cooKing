@@ -171,18 +171,37 @@ function drawOne(state: GameState): CardInstance {
 // Build the theme-chip pool: pick `n` distinct catalog cards that have a category
 // (equipment has none, so it is excluded), each becoming one chip pairing that
 // card's id with its primary category. The pool is separate from the deck.
+// Guarantees at least one chip for every category, then fills up to `n`.
 function makeChipPool(state: GameState, n: number): Chip[] {
   const candidates = Object.values(state.catalog).filter(
     (c) => c.categories.length > 0,
   );
+  // group candidates by their primary category so we can guarantee coverage
+  const byCategory = new Map<string, typeof candidates>();
+  for (const c of candidates) {
+    const cat = c.categories[0];
+    if (!byCategory.has(cat)) byCategory.set(cat, []);
+    byCategory.get(cat)!.push(c);
+  }
   const pool: Chip[] = [];
   const used = new Set<string>();
+  const pushCard = (c: { id: string; categories: string[] }) => {
+    if (used.has(c.id)) return false;
+    used.add(c.id);
+    pool.push({ ingredientId: c.id, category: c.categories[0] });
+    return true;
+  };
+  // guarantee at least one chip per category (every category shows up each game)
+  for (const list of byCategory.values()) {
+    if (pool.length >= n) break;
+    const card = list[Math.floor(rand(state) * list.length)];
+    pushCard(card);
+  }
+  // fill the rest up to n with distinct ingredients from any category
   let guard = 0;
   while (pool.length < n && guard++ < 10000) {
     const card = candidates[Math.floor(rand(state) * candidates.length)];
-    if (used.has(card.id)) continue;
-    used.add(card.id);
-    pool.push({ ingredientId: card.id, category: card.categories[0] });
+    pushCard(card);
   }
   return pool;
 }

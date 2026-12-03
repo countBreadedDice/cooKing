@@ -33,7 +33,9 @@ card of that category), and a **−5 bite** if your secret card turns out to
   specific ingredient (a real catalog card that has a category) with that
   ingredient's category: the **exact** match and the **category** match used for
   scoring. The pool is generated once at game start from the catalog (seeded RNG)
-  and is **not** part of the 400-card deck.
+  and is **not** part of the 400-card deck. It **guarantees at least one chip for
+  every category** each game, then fills the rest up to 30 with distinct
+  ingredients (equipment has no category, so it is excluded).
 - From that pool, **draw 3 chips as the meal's main themes — one per course**
   (appetizer / main / dessert). Each course's plate shows its theme chip, so the
   theme is visible before and while you cook.

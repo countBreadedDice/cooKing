@@ -43,6 +43,9 @@ describe("setup", () => {
       expect(s.players).toHaveLength(n);
       s.players.forEach((p) => expect(p.hand).toHaveLength(7));
       expect(s.chips).toHaveLength(30);
+      // every category present in the catalog appears at least once in the pool
+      const catSet = new Set(catalog.filter((c) => c.categories.length).map((c) => c.categories[0]));
+      expect(new Set(s.chips.map((c) => c.category)).size).toBe(catSet.size);
       expect(Object.keys(s.themeChips)).toHaveLength(3);
       expect(s.deck.length).toBe(400 - 7 * n);
     }
