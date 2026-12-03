@@ -720,6 +720,9 @@ function renderPassGate() {
   const v = view(state!, state!.current);
   root.addChild(label(W / 2 - 200, H / 2 - 60, `Pass the device to ${v.players[v.current].name}`, 26));
   root.addChild(label(W / 2 - 150, H / 2 - 20, "Tap to take your turn.", 18, "#cfcfcf"));
+  if (v.menuCompleted) {
+    root.addChild(label(W / 2 - 120, H / 2 + 100, "Final round — after this the menu is scored!", 16, "#f7dc6f", "center"));
+  }
   root.addChild(
     button(W / 2 - 90, H / 2 + 20, 180, 56, "I'm ready", () => {
       passGate = false;
@@ -943,7 +946,8 @@ type GV = ReturnType<typeof view>;
 
 function renderHeader(v: GV) {
   root.addChild(label(20, 12, `${v.players[v.current].name}'s turn`, 22));
-  root.addChild(label(20, 40, `Round ${v.round} / ${v.rounds}`, 14, "#cfcfcf"));
+  const roundLabel = v.menuCompleted ? `Round ${v.round} / ${v.rounds} — FINAL` : `Round ${v.round} / ${v.rounds}`;
+  root.addChild(label(20, 40, roundLabel, 14, v.menuCompleted ? "#f7dc6f" : "#cfcfcf"));
   root.addChild(label(W - 260, 12, `Deck: ${v.deckCount}   Discard: ${v.discardCount}`, 14, "#cfcfcf"));
 }
 

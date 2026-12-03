@@ -329,4 +329,30 @@ describe("AI opponents", () => {
     const randomScrap = aiChooseDraftScrap(b, 0);
     expect(b.players[0].hand.map((i) => i.instId)).toContain(randomScrap);
   });
+
+  it("first player to finish the 3-course menu triggers exactly one more round", () => {
+    const s = newGame(["A", "B"], catalog, rules, 5, [false, true]);
+    s.round = rules.buildFromRound; // allow building
+    const p0 = s.players[0];
+    const buildCourse = (course: "appetizer" | "main" | "dessert") => {
+      s.action = "drafted"; // simulate having drafted this turn
+      p0.hand = ["a", "b", "c", "d"].map((t) => ({ instId: `${course}-${t}`, cardId: catalog[0].id }));
+      applyBuild(s, { course, cardInstIds: p0.hand.slice(0, 3).map((i) => i.instId), secretSource: "deck" });
+    };
+    buildCourse("appetizer");
+    buildCourse("main");
+    expect(s.menuCompleted).toBe(false); // not yet — only 2 of 3 courses
+    buildCourse("dessert");
+    expect(s.menuCompleted).toBe(true);
+    expect(s.finalRound).toBe(s.round + 1); // exactly one more round
+    // play the rest of the game out — each turn drafts (minimum) then ends
+    let guard = 0;
+    while (s.phase === "playing" && guard++ < 200) {
+      if (canDraft(s)) applyDraft(s, s.players[s.current].hand[0].instId);
+      endTurn(s);
+    }
+    expect(s.phase).toBe("done");
+    // the final round that was actually played equals finalRound, then it rolled over
+    expect(s.round).toBe(s.finalRound + 1);
+  });
 });

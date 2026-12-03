@@ -106,6 +106,14 @@ export interface GameState {
   rngState: number;
   current: number;
   round: number;
+  /**
+   * The round at which the game ends. Defaults to rules.rounds, but the moment the
+   * first player completes all 3 courses, this is lowered to `round + 1` so that
+   * everyone gets exactly one more full round before the menu is scored.
+   */
+  finalRound: number;
+  /** set true once the first player has finished their 3-course menu */
+  menuCompleted: boolean;
   phase: "playing" | "done";
   action: ActionPhase;
   dishCounter: number;
@@ -253,6 +261,8 @@ export function newGame(
     rngState: seed | 0,
     current: 0,
     round: 1,
+    finalRound: rules.rounds,
+    menuCompleted: false,
     phase: "playing",
     action: "none",
     dishCounter: 0,
@@ -384,6 +394,13 @@ export function applyBuild(state: GameState, input: BuildInput): GameState {
   };
   p.dishes.push(dish);
   state.action = "built";
+
+  // First player to finish their 3-course menu triggers the endgame: everyone gets
+  // exactly one more full round, then the game is scored.
+  if (!state.menuCompleted && COURSES.every((c) => p.dishes.some((d) => d.course === c))) {
+    state.menuCompleted = true;
+    state.finalRound = state.round + 1;
+  }
   return state;
 }
 
@@ -401,7 +418,7 @@ export function endTurn(state: GameState): GameState {
   } else {
     state.round += 1;
     state.current = 0;
-    if (state.round > state.rules.rounds) {
+    if (state.round > state.finalRound) {
       state.phase = "done";
     }
   }
@@ -629,6 +646,8 @@ export interface GameView {
   phase: "playing" | "done";
   round: number;
   rounds: number;
+  /** true once the first player has finished their 3-course menu (final round playing) */
+  menuCompleted: boolean;
   current: number;
   deckCount: number;
   discardCount: number;
@@ -668,7 +687,8 @@ export function view(state: GameState, pid: number): GameView {
     you: pid,
     phase: state.phase,
     round: state.round,
-    rounds: state.rules.rounds,
+    rounds: state.finalRound,
+    menuCompleted: state.menuCompleted,
     current: state.current,
     deckCount: state.deck.length,
     discardCount: state.discard.length,
