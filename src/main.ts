@@ -226,16 +226,6 @@ interface AnimCard {
 }
 let cards: AnimCard[] = [];
 
-// The render ticker only runs while a card is animating (see ensureTicker). When
-// idle it is stopped so the whole stage isn't re-rendered 60×/sec.
-let animating = false;
-function ensureTicker() {
-  if (!animating) {
-    animating = true;
-    app.ticker.start();
-  }
-}
-
 // Dark face + soft hue glow + a pulse, with particles and flowing lines clipped
 // to the card. Registered so the ticker can animate it.
 function makeNeonCard(x: number, y: number, w: number, h: number, color: number, opts: { onClick?: () => void } = {}) {
@@ -286,15 +276,12 @@ function makeNeonCard(x: number, y: number, w: number, h: number, color: number,
     c.cursor = "pointer";
     c.on("pointerover", () => {
       a.hover = true;
-      ensureTicker();
     });
     c.on("pointerout", () => {
       a.hover = false;
-      ensureTicker(); // keep ticking until the card settles back down
     });
     c.on("pointertap", () => {
       a.flash = 0.9;
-      ensureTicker();
       opts.onClick!();
     });
   }
@@ -1243,25 +1230,15 @@ async function boot() {
   host.appendChild(app.canvas);
   root = new Container();
   app.stage.addChild(root);
-  // The ticker only needs to run while a card is actually animating (hover lift,
-  // flash, settle). When everything is at rest we stop it so the whole stage isn't
-  // re-rendered 60×/sec — that continuous redraw of the (many) gradient fills was
-  // what made Chrome crawl. ensureTicker() is called from the card hover/flash
-  // handlers; the callback stops itself once nothing is moving.
+  // The ticker runs continuously so the Pixi v8 EventSystem keeps its hit-test
+  // boundary in sync with the scene (stopping the ticker leaves clicks dead after
+  // the first re-render). The per-frame cost is now cheap because the heavy gradient
+  // fills (backdrop, plate bases) are cached to textures, so re-blitting them each
+  // frame is just a texture draw — that, plus WebGL + the DPR cap, is what fixed the
+  // Chrome lag. The callback just advances card hover/flash animations.
   app.ticker.add(() => {
     const t = performance.now();
-    let active = false;
-    for (const a of cards) {
-      animateCard(a, t);
-      if (a.hover || a.flash > 0.001 || Math.abs(a.lift) > 0.01 || Math.abs(a.scaleV - 1) > 0.001) {
-        active = true;
-      }
-    }
-    if (!active) {
-      animating = false;
-      app.ticker.stop();
-      app.render(); // present the final settled frame
-    }
+    for (const a of cards) animateCard(a, t);
   });
   window.addEventListener("resize", () => render());
   await loadFonts();
