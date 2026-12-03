@@ -5,7 +5,7 @@
  * shows a "pass the device" gate between turns, so no player sees another hand.
  * All game colors come from data/config.json (via theme.ts).
  */
-import { Application, Container, Graphics, Text } from "pixi.js";
+import { Application, Container, Graphics, Text, Texture, Sprite } from "pixi.js";
 import {
   newGame,
   view,
@@ -105,24 +105,38 @@ function softDisc(g: Graphics, cx: number, cy: number, rx: number, ry: number, c
 // "Dark culinary neon" atmosphere: a warm near-black base, a soft amber spotlight
 // over the centre of the table, two faint coloured bokeh glows for depth, and a
 // corner vignette so the table reads as a lit stage in a dark kitchen.
+// The backdrop never changes within a screen, so render it once into a texture and
+// reuse that texture every frame — a single quad instead of hundreds of gradient
+// ellipses. Rebuilt only when the window size changes.
+let backdropTex: Texture | null = null;
+let backdropW = 0;
+let backdropH = 0;
+
 function drawBackdrop() {
-  const g = new Graphics();
   const base = hex(COLORS.special.table_felt);
   const spot = hex(COLORS.special.bg_spot);
   const a1 = hex(COLORS.special.bg_accent_a);
   const a2 = hex(COLORS.special.bg_accent_b);
-  g.rect(0, 0, W, H).fill(base);
-  // warm spotlight over the table centre
-  softDisc(g, W / 2, H * 0.42, Math.max(W, H) * 0.55, Math.max(W, H) * 0.5, spot, 0.13, 14);
-  // two subtle coloured bokeh glows for a neon-kitchen depth
-  softDisc(g, W * 0.18, H * 0.82, W * 0.5, H * 0.42, a1, 0.07, 13);
-  softDisc(g, W * 0.86, H * 0.16, W * 0.46, H * 0.42, a2, 0.07, 13);
-  // corner vignette
-  const cr = Math.max(W, H) * 0.45;
-  for (const [cx, cy] of [[0, 0], [W, 0], [0, H], [W, H]] as [number, number][]) {
-    softDisc(g, cx, cy, cr, cr, 0x000000, 0.22, 10);
+
+  if (!backdropTex || backdropW !== W || backdropH !== H) {
+    const g = new Graphics();
+    g.rect(0, 0, W, H).fill(base);
+    // warm spotlight over the table centre
+    softDisc(g, W / 2, H * 0.42, Math.max(W, H) * 0.55, Math.max(W, H) * 0.5, spot, 0.13, 14);
+    // two subtle coloured bokeh glows for a neon-kitchen depth
+    softDisc(g, W * 0.18, H * 0.82, W * 0.5, H * 0.42, a1, 0.07, 13);
+    softDisc(g, W * 0.86, H * 0.16, W * 0.46, H * 0.42, a2, 0.07, 13);
+    // corner vignette
+    const cr = Math.max(W, H) * 0.45;
+    for (const [cx, cy] of [[0, 0], [W, 0], [0, H], [W, H]] as [number, number][]) {
+      softDisc(g, cx, cy, cr, cr, 0x000000, 0.22, 10);
+    }
+    backdropTex = app.renderer.generateTexture(g);
+    backdropW = W;
+    backdropH = H;
+    g.destroy();
   }
-  root.addChild(g);
+  root.addChild(new Sprite(backdropTex));
 }
 
 function button(
@@ -525,23 +539,25 @@ function drawChipBadge(chip: ChipLike, w: number, h: number): Container {
 // a white→grey body gradient with a gold + navy rim trim, a recessed inner well
 // with radial light and a lip shadow, and a rotated porcelain glaze sheen. When
 // `chip` is supplied, the dish's theme chip is shown as a badge below the plate.
-function drawPlate(
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  labelText: string,
-  onClick?: () => void,
-  chip?: ChipLike | null,
-) {
-  const c = new Container();
-  c.x = x;
-  c.y = y;
+//
+// The static base (shadow, body, rim, well, sheen, label) is expensive — dozens
+// of gradient fills per plate — and never changes within a screen, so we render it
+// once into a texture (keyed by size + course label) and reuse that texture for
+// every frame. Only the dynamic chip badge / tap affordance stay as live Graphics.
+const plateTexCache = new Map<string, Texture>();
+
+function getPlateTexture(w: number, h: number, labelText: string): Texture {
+  const key = `${Math.round(w)}x${Math.round(h)}|${labelText}`;
+  const hit = plateTexCache.get(key);
+  if (hit) return hit;
+
   const rx = w / 2 - 1;
   const ry = h / 2 - 1;
   const cxm = w / 2;
   const cym = h / 2;
   const k = Math.min(w, h); // scale reference for trim widths
+
+  const base = new Container();
 
   // Cast shadow — warm, lifted off the table (ambient + tight contact).
   const shadow = new Graphics();
@@ -589,7 +605,31 @@ function drawPlate(
   t.anchor.set(0.5);
   t.x = cxm;
   t.y = h * 0.16;
-  c.addChild(shadow, body, rimHi, well, sheen, rim, t);
+
+  base.addChild(shadow, body, rimHi, well, sheen, rim, t);
+  const tex = app.renderer.generateTexture(base);
+  base.destroy({ children: true });
+  plateTexCache.set(key, tex);
+  return tex;
+}
+
+function drawPlate(
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  labelText: string,
+  onClick?: () => void,
+  chip?: ChipLike | null,
+) {
+  const c = new Container();
+  c.x = x;
+  c.y = y;
+  const rx = w / 2 - 1;
+  const ry = h / 2 - 1;
+
+  // static ceramic base, cached as a single texture blit
+  c.addChild(new Sprite(getPlateTexture(w, h, labelText)));
 
   // meal-theme chip badge — the dish's theme, shown on the plate
   if (chip && h >= 64) {
@@ -599,15 +639,17 @@ function drawPlate(
   if (onClick) {
     // neon affordance + hint (cyan reads as "interactive" against the gold/navy trim)
     const hl = new Graphics();
-    hl.ellipse(w / 2, h / 2, rx, ry).stroke({ width: 2, color: 0x39d0d8, alpha: 0.95 });
+    // transparent fill gives the ellipse a real hit area (stroke-only Graphics
+    // don't catch pointer events); the visible ring is the stroke above.
+    hl.ellipse(w / 2, h / 2, rx, ry).fill({ color: 0xffffff, alpha: 0.001 }).stroke({ width: 2, color: 0x39d0d8, alpha: 0.95 });
     const hint = new Text({ text: "tap to build", style: { fill: "#aef3f7", fontSize: Math.max(9, h * 0.07), fontFamily: FONT, fontStyle: "italic" } });
     hint.anchor.set(0.5);
     hint.x = w / 2;
     hint.y = h * 0.86;
     c.addChild(hl, hint);
-    body.eventMode = "static";
-    body.cursor = "pointer";
-    body.on("pointertap", onClick);
+    hl.eventMode = "static";
+    hl.cursor = "pointer";
+    hl.on("pointertap", onClick);
   }
 
   (c as any).well = { x: x + w / 2, y: y + h * 0.5 };
@@ -1080,7 +1122,19 @@ async function loadFonts() {
 
 async function boot() {
   app = new Application();
-  await app.init({ background: hex(COLORS.special.table_felt), antialias: true, resizeTo: window });
+  await app.init({
+    background: hex(COLORS.special.table_felt),
+    antialias: true,
+    // Force the WebGL backend. Pixi v8 auto-picks WebGPU in Chrome, which is
+    // janky for this vector-heavy scene (thousands of gradient fills). WebGL batches
+    // these far better — it's why the VS Code webview (WebGL) was smooth and Chrome
+    // (WebGPU) crawled.
+    preference: "webgl",
+    // Cap DPR so we don't rasterize a 2x/3x framebuffer on HiDPI displays — the
+    // single biggest fill-rate cost when the whole stage redraws each animation frame.
+    resolution: Math.min(window.devicePixelRatio || 1, 1.5),
+    resizeTo: window,
+  });
   W = app.screen.width;
   H = app.screen.height;
   const host = document.getElementById("app")!;
