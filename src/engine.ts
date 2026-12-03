@@ -30,6 +30,13 @@ export interface CardInstance {
   cardId: string;
 }
 
+/** A theme chip: a specific ingredient plus the category used for scoring.
+ *  Chips live in a pool separate from the 400-card deck. */
+export interface Chip {
+  ingredientId: string;
+  category: string;
+}
+
 export interface Dish {
   id: string;
   byPid: number;
@@ -38,6 +45,8 @@ export interface Dish {
   cardIds: string[];
   /** card ID of the face-down secret component (revealed only at scoring) */
   secretCardId: string;
+  /** the theme chip dealt to this dish when its build began (null = legacy) */
+  chip: Chip | null;
 }
 
 export interface PlayerState {
@@ -49,8 +58,8 @@ export interface PlayerState {
 
 export interface Points {
   cardBase: number;
-  settingsIndividual: number;
-  settingsCategory: number;
+  chipExact: number;
+  chipCategory: number;
   secretPenalty: number;
   feastThreshold: number;
   feastBonus: number;
@@ -64,7 +73,7 @@ export interface Rules {
   draftScrap: number;
   draftDraw: number;
   minDishCards: number;
-  settingsCount: number;
+  chipPoolSize: number;
   points: Points;
 }
 
@@ -73,7 +82,10 @@ export type ActionPhase = "none" | "drafted" | "built";
 export interface GameState {
   players: PlayerState[];
   catalog: Record<string, Card>;
-  settings: CardInstance[];
+  /** theme-chip pool, generated at setup, separate from the 400-card deck */
+  chips: Chip[];
+  /** chip dealt for the in-progress build (cleared on announce/cancel) */
+  pendingChip: Chip | null;
   deck: CardInstance[];
   discard: CardInstance[];
   rules: Rules;
@@ -104,7 +116,7 @@ export function loadRules(): Rules {
     draftScrap: r.draftScrap,
     draftDraw: r.draftDraw,
     minDishCards: r.minDishCards,
-    settingsCount: r.settingsCount,
+    chipPoolSize: r.chipPoolSize,
     points: r.points,
   };
 }
@@ -156,6 +168,30 @@ function drawOne(state: GameState): CardInstance {
   return inst;
 }
 
+// Build the theme-chip pool: pick `n` distinct catalog cards that have a category
+// (equipment has none, so it is excluded), each becoming one chip pairing that
+// card's id with its primary category. The pool is separate from the deck.
+function makeChipPool(state: GameState, n: number): Chip[] {
+  const candidates = Object.values(state.catalog).filter(
+    (c) => c.categories.length > 0,
+  );
+  const pool: Chip[] = [];
+  const used = new Set<string>();
+  let guard = 0;
+  while (pool.length < n && guard++ < 10000) {
+    const card = candidates[Math.floor(rand(state) * candidates.length)];
+    if (used.has(card.id)) continue;
+    used.add(card.id);
+    pool.push({ ingredientId: card.id, category: card.categories[0] });
+  }
+  return pool;
+}
+
+// Draw a chip from the pool (with replacement — the pool is the fixed palette).
+function drawChip(state: GameState): Chip {
+  return state.chips[Math.floor(rand(state) * state.chips.length)];
+}
+
 // --------------------------------------------------------------------------
 // Setup
 // --------------------------------------------------------------------------
@@ -172,7 +208,8 @@ export function newGame(
   const state: GameState = {
     players: playerNames.map((name, pid) => ({ pid, name, hand: [], dishes: [] })),
     catalog: Object.fromEntries(catalog.map((c) => [c.id, c])),
-    settings: [],
+    chips: [],
+    pendingChip: null,
     deck: expandDeck(catalog),
     discard: [],
     rules,
@@ -184,9 +221,7 @@ export function newGame(
     dishCounter: 0,
   };
 
-  for (let i = 0; i < rules.settingsCount; i++) {
-    state.settings.push(drawOne(state));
-  }
+  state.chips = makeChipPool(state, rules.chipPoolSize);
   for (const player of state.players) {
     for (let i = 0; i < rules.handSize; i++) {
       player.hand.push(drawOne(state));
@@ -242,6 +277,20 @@ export interface BuildInput {
   secretInstId?: string;
 }
 
+// Begin building a course: deal this dish its theme chip (shown on the plate so
+// the player can cook toward it). Only one build is in progress at a time.
+export function startBuild(state: GameState, course: Course): GameState {
+  if (!canBuild(state, course)) throw new Error("illegal build");
+  state.pendingChip = drawChip(state);
+  return state;
+}
+
+// Abandon the in-progress build (e.g. user cancels): drop the pending chip.
+export function cancelBuild(state: GameState): GameState {
+  state.pendingChip = null;
+  return state;
+}
+
 export function applyBuild(state: GameState, input: BuildInput): GameState {
   if (!canBuild(state, input.course)) throw new Error("illegal build");
   if (input.cardInstIds.length < state.rules.minDishCards) {
@@ -281,12 +330,18 @@ export function applyBuild(state: GameState, input: BuildInput): GameState {
   const remove = new Set([...input.cardInstIds, ...(input.secretSource === "hand" ? [secretInstId!] : [])]);
   p.hand = p.hand.filter((c) => !remove.has(c.instId));
 
+  // attach the theme chip dealt when this build began (fall back to a fresh draw
+  // for direct API callers who skipped startBuild)
+  const chip = state.pendingChip ?? drawChip(state);
+  state.pendingChip = null;
+
   const dish: Dish = {
     id: `dish${state.dishCounter++}`,
     byPid: p.pid,
     course: input.course,
     cardIds: dishCardIds,
     secretCardId,
+    chip,
   };
   p.dishes.push(dish);
   state.action = "built";
@@ -325,6 +380,7 @@ export interface PublicDish {
   byPid: number;
   cards: PublicCard[];
   hasSecret: true;
+  chip: Chip | null;
 }
 
 export interface PlayerView {
@@ -342,7 +398,7 @@ export interface GameView {
   current: number;
   deckCount: number;
   discardCount: number;
-  settings: PublicCard[];
+  chips: Chip[];
   players: PlayerView[];
   hand: (PublicCard & { instId: string })[];
   action: ActionPhase;
@@ -365,6 +421,7 @@ export function view(state: GameState, pid: number): GameView {
       byPid: d.byPid,
       cards: d.cardIds.map((id) => pub(state.catalog[id])),
       hasSecret: true as const,
+      chip: d.chip,
     })),
   }));
 
@@ -380,7 +437,7 @@ export function view(state: GameState, pid: number): GameView {
     current: state.current,
     deckCount: state.deck.length,
     discardCount: state.discard.length,
-    settings: state.settings.map((i) => pub(state.catalog[i.cardId])),
+    chips: state.chips,
     players,
     hand: you.hand.map((i) => ({ ...pub(state.catalog[i.cardId]), instId: i.instId })),
     action: state.action,
@@ -414,7 +471,6 @@ export interface PlayerScore {
 export function scoreGame(state: GameState): PlayerScore[] {
   const rules = state.rules;
   const p = rules.points;
-  const settingsCards = state.settings.map((i) => state.catalog[i.cardId]);
 
   return state.players.map((player) => {
     const dishes: DishScore[] = player.dishes.map((dish) => {
@@ -426,23 +482,7 @@ export function scoreGame(state: GameState): PlayerScore[] {
       for (const c of cards) c.categories.forEach((cat) => dishCategories.add(cat));
 
       for (const c of cards) {
-        let pts = p.cardBase;
-        let matched = false;
-        for (const s of settingsCards) {
-          if (c.id === s.id) {
-            pts += p.settingsIndividual;
-            matched = true;
-            break;
-          }
-        }
-        if (!matched) {
-          for (const s of settingsCards) {
-            if (s.categories.some((cat) => c.categories.includes(cat))) {
-              pts += p.settingsCategory;
-              break;
-            }
-          }
-        }
+        const pts = p.cardBase;
         lines.push({ name: c.name, points: pts });
         subtotal += pts;
       }
@@ -450,6 +490,19 @@ export function scoreGame(state: GameState): PlayerScore[] {
       if (cards.length >= p.feastThreshold) {
         lines.push({ name: "Feast!", points: p.feastBonus });
         subtotal += p.feastBonus;
+      }
+
+      // theme-chip bonus — evaluated once per dish (exact beats category, no stack)
+      const chip = dish.chip;
+      if (chip) {
+        const chipCard = state.catalog[chip.ingredientId];
+        if (dish.cardIds.includes(chip.ingredientId)) {
+          lines.push({ name: `Theme exact: ${chipCard?.name ?? chip.ingredientId}`, points: p.chipExact });
+          subtotal += p.chipExact;
+        } else if (cards.some((c) => c.categories.includes(chip.category))) {
+          lines.push({ name: `Theme: ${chip.category} +${p.chipCategory}`, points: p.chipCategory });
+          subtotal += p.chipCategory;
+        }
       }
 
       // secret penalty: if secret "is used for the dish"

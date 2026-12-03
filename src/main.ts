@@ -11,6 +11,8 @@ import {
   view,
   applyDraft,
   applyBuild,
+  startBuild,
+  cancelBuild,
   endTurn,
   canBuild,
   scoreGame,
@@ -75,6 +77,7 @@ function freshUI() {
   secretInstId = null;
   buildStep = "compose";
   buildError = null;
+  if (state) cancelBuild(state);
 }
 
 function clear() {
@@ -161,8 +164,6 @@ const CARD_FACE_EDGE = 0x2a2f3a;
 // Card sizes. Real playing cards are ~2.5"×3.5" (ratio ≈ 1.4, taller than wide).
 const HAND_W = 100;
 const HAND_H = 140; // ratio 1.4
-const SET_W = 84;
-const SET_H = 118; // ratio 1.40
 const DISH_W = 50;
 const DISH_H = 70; // ratio 1.40
 
@@ -421,54 +422,43 @@ function renderPassGate() {
 
 // ---- Plates: the meal sits on plates in the centre of the table ----
 
-type ThemeCard = { id: string; name: string; type: string; categories: string[] };
+// A single theme-chip badge pinned to the bottom of a plate: the chip's category
+// icon plus the exact ingredient's short name, tinted by the category colour.
+type ChipLike = { ingredientId: string; category: string };
 
-// Compact reminder of the 3 Settings (the meal theme), drawn as a row of
-// category-colored chips pinned to the bottom of a plate.
-function drawThemeStrip(settings: ThemeCard[], w: number, h: number): Container {
+function drawChipBadge(chip: ChipLike, w: number, h: number): Container {
   const strip = new Container();
-  const pad = w * 0.07;
-  const gap = 4;
-  const chipH = Math.min(22, h * 0.14);
-  const totalW = w - pad * 2;
-  const chipW = (totalW - gap * (settings.length - 1)) / settings.length;
-  const y = h - chipH - 5;
-  const showName = chipW > 30;
-  settings.forEach((s, i) => {
-    const cx = pad + i * (chipW + gap);
-    const isEq = s.type === "equipment";
-    const cat = s.categories[0];
-    const col = isEq ? (COLORS.type.equipment || "#b0b6c0") : (cat && COLORS.category[cat]) || "#999999";
-    const colNum = hex(col);
-    const chip = new Graphics();
-    chip.roundRect(cx, y, chipW, chipH, Math.min(6, chipH / 2))
-      .fill({ color: 0xffffff, alpha: 0.78 })
-      .stroke({ width: 1, color: colNum, alpha: 0.9 });
-    const icon = isEq ? EQUIPMENT_ICON : categoryIcon(cat);
-    const iconFont = icon === "EQ" ? FONT : EMOJI_FONT;
-    const it = new Text({ text: icon, style: { fontSize: chipH * 0.66, fontFamily: iconFont, fill: icon === "EQ" ? col : undefined } });
-    it.anchor.set(0.5, 0.5);
-    it.x = cx + chipH * 0.45;
-    it.y = y + chipH / 2;
-    strip.addChild(chip, it);
-    if (showName) {
-      let nm = s.name.split(" ")[0];
-      const maxChars = Math.max(2, Math.floor((chipW - chipH * 0.9) / (chipH * 0.42)));
-      if (nm.length > maxChars) nm = nm.slice(0, maxChars - 1) + "…";
-      const nt = new Text({ text: nm, style: { fill: "#5a5446", fontSize: Math.max(7, chipH * 0.4), fontFamily: FONT, fontWeight: "700" } });
-      nt.anchor.set(0, 0.5);
-      nt.x = cx + chipH * 0.9;
-      nt.y = y + chipH / 2;
-      strip.addChild(nt);
-    }
-  });
+  const cat = chip.category;
+  const catColor = (COLORS.category[cat]) || "#999999";
+  const catColorNum = hex(catColor);
+  const ing = state!.catalog[chip.ingredientId];
+  const ingName = ing ? ing.name.split(" ")[0] : chip.ingredientId;
+  const badgeW = Math.min(w - w * 0.24, 160);
+  const badgeH = Math.min(22, h * 0.16);
+  const bx = (w - badgeW) / 2;
+  const by = h - badgeH - 6;
+  const g = new Graphics();
+  g.roundRect(bx, by, badgeW, badgeH, Math.min(7, badgeH / 2))
+    .fill({ color: 0xffffff, alpha: 0.85 })
+    .stroke({ width: 1.5, color: catColorNum, alpha: 0.95 });
+  const icon = categoryIcon(cat);
+  const iconFont = icon === "EQ" ? FONT : EMOJI_FONT;
+  const it = new Text({ text: icon, style: { fontSize: badgeH * 0.62, fontFamily: iconFont, fill: icon === "EQ" ? catColor : undefined } });
+  it.anchor.set(0, 0.5);
+  it.x = bx + 6;
+  it.y = by + badgeH / 2;
+  const nt = new Text({ text: ingName, style: { fill: "#4a4438", fontSize: Math.max(8, badgeH * 0.42), fontFamily: FONT, fontWeight: "700" } });
+  nt.anchor.set(0, 0.5);
+  nt.x = bx + badgeH * 0.7 + 4;
+  nt.y = by + badgeH / 2;
+  strip.addChild(g, it, nt);
   return strip;
 }
 
-// A nicer porcelain plate: a soft offset cast shadow so it reads as lifted off
+// A round porcelain plate: a soft offset cast shadow so it reads as lifted off
 // the felt, a recessed inner well with bottom shading, a raised rim highlight,
-// and a glossy top-left sheen. When `settings` is supplied, the meal theme is
-// shown as a chip row pinned to the bottom of the plate.
+// and a glossy top-left sheen. When `chip` is supplied, the dish's theme chip is
+// shown as a badge pinned to the bottom of the plate.
 function drawPlate(
   x: number,
   y: number,
@@ -476,60 +466,59 @@ function drawPlate(
   h: number,
   labelText: string,
   onClick?: () => void,
-  settings?: ThemeCard[],
+  chip?: ChipLike | null,
 ) {
   const c = new Container();
   c.x = x;
   c.y = y;
-  const r = Math.max(16, Math.min(w, h) * 0.24);
+  const rx = w / 2 - 1;
+  const ry = h / 2 - 1;
 
   // Cast shadow — offset downward + soft, so the plate feels lifted off the table.
   const shadow = new Graphics();
-  softDisc(shadow, w / 2, h * 0.72, w * 0.5, h * 0.42, 0x000000, 0.5, 18);
+  softDisc(shadow, w / 2, h * 0.72, w * 0.48, h * 0.4, 0x000000, 0.5, 18);
 
-  // Porcelain body
+  // Round porcelain body (ellipse = a proper round plate)
   const body = new Graphics();
-  body.roundRect(0, 0, w, h, r).fill(0xf4efe6).stroke({ width: 1.5, color: 0xd8d0c2 });
+  body.ellipse(w / 2, h / 2, rx, ry).fill(0xf4efe6).stroke({ width: 1.5, color: 0xd8d0c2 });
 
   // Recessed inner well (the food sits here)
-  const wellTop = h * 0.15;
-  const wellH = h * 0.6;
   const well = new Graphics();
-  well.roundRect(w * 0.13, wellTop, w * 0.74, wellH, r * 0.6)
+  well.ellipse(w / 2, h * 0.5, w * 0.32, h * 0.28)
     .fill(0xece6da)
     .stroke({ width: 1.5, color: 0xcfc6b5, alpha: 0.9 });
   // inner shading at the bottom of the well for depth
   const innerShade = new Graphics();
-  softDisc(innerShade, w / 2, wellTop + wellH, w * 0.3, h * 0.1, 0x000000, 0.07, 8);
+  softDisc(innerShade, w / 2, h * 0.62, w * 0.28, h * 0.12, 0x000000, 0.07, 8);
 
   // Raised rim highlight near the edge
   const rim = new Graphics();
-  rim.roundRect(w * 0.045, h * 0.045, w * 0.91, h * 0.91, r * 0.92).stroke({ width: 2, color: 0xffffff, alpha: 0.6 });
+  rim.ellipse(w / 2, h / 2, rx * 0.94, ry * 0.94).stroke({ width: 2, color: 0xffffff, alpha: 0.6 });
 
   // Glossy top-left highlight
   const gloss = new Graphics();
-  softDisc(gloss, w * 0.32, h * 0.19, w * 0.26, h * 0.14, 0xffffff, 0.5, 10);
+  softDisc(gloss, w * 0.34, h * 0.24, w * 0.24, h * 0.14, 0xffffff, 0.5, 10);
 
-  // course label
-  const t = new Text({ text: labelText, style: { fill: "#6b6450", fontSize: Math.max(12, h * 0.1), fontFamily: FONT, fontStyle: "italic", fontWeight: "700" } });
+  // course label (inside the ellipse, near the top)
+  const t = new Text({ text: labelText, style: { fill: "#6b6450", fontSize: Math.max(11, Math.min(18, h * 0.1)), fontFamily: FONT, fontStyle: "italic", fontWeight: "700" } });
   t.anchor.set(0.5);
   t.x = w / 2;
-  t.y = h * 0.1;
+  t.y = h * 0.16;
   c.addChild(shadow, body, well, innerShade, rim, gloss, t);
 
-  // meal-theme strip: the 3 Settings cards, so every plate shows the theme
-  if (settings && settings.length && h >= 64) {
-    c.addChild(drawThemeStrip(settings, w, h));
+  // meal-theme chip badge — the dish's theme, shown on the plate
+  if (chip && h >= 64) {
+    c.addChild(drawChipBadge(chip, w, h));
   }
 
   if (onClick) {
     // gold affordance + hint, and wire the click to the filled body (reliable)
     const hl = new Graphics();
-    hl.roundRect(1, 1, w - 2, h - 2, r).stroke({ width: 2, color: 0xf7dc6f, alpha: 0.9 });
+    hl.ellipse(w / 2, h / 2, rx, ry).stroke({ width: 2, color: 0xf7dc6f, alpha: 0.9 });
     const hint = new Text({ text: "tap to build", style: { fill: "#caa83a", fontSize: Math.max(9, h * 0.07), fontFamily: FONT, fontStyle: "italic" } });
     hint.anchor.set(0.5);
     hint.x = w / 2;
-    hint.y = h * 0.93;
+    hint.y = h * 0.86;
     c.addChild(hl, hint);
     body.eventMode = "static";
     body.cursor = "pointer";
@@ -567,17 +556,37 @@ function renderHeader(v: GV) {
   root.addChild(label(W - 260, 12, `Deck: ${v.deckCount}   Discard: ${v.discardCount}`, 14, "#cfcfcf"));
 }
 
-function renderSettings() {
-  const v = view(state!, state!.current);
-  root.addChild(label(20, 56, "Settings (meal theme):", 14, "#f7dc6f"));
-  v.settings.forEach((c, i) => root.addChild(drawCardFace(20 + i * (SET_W + 8), 74, SET_W, SET_H, c.id, state!.catalog as any)));
+// Compact palette of the 30 theme chips (separate from the deck), so players can
+// see the pool of possible dish themes. Each chip shows its category icon.
+function renderChipPalette(v: GV, x: number, y: number, w: number) {
+  root.addChild(label(x, y, `Theme chips (${v.chips.length}) — match a dish's chip for +5 (exact) / +3 (category):`, 12, "#cfcfcf"));
+  const cs = 24;
+  const gap = 4;
+  const perRow = Math.max(1, Math.floor((w - x + gap) / (cs + gap)));
+  const startY = y + 18;
+  v.chips.forEach((chip, i) => {
+    const cx = x + (i % perRow) * (cs + gap);
+    const cy = startY + Math.floor(i / perRow) * (cs + gap);
+    const cat = chip.category;
+    const catColor = (COLORS.category[cat]) || "#999999";
+    const g = new Graphics();
+    g.roundRect(cx, cy, cs, cs, 5).fill({ color: 0x1c1c22, alpha: 0.55 }).stroke({ width: 1, color: hex(catColor), alpha: 0.9 });
+    const icon = categoryIcon(cat);
+    const iconFont = icon === "EQ" ? FONT : EMOJI_FONT;
+    const it = new Text({ text: icon, style: { fontSize: cs * 0.6, fontFamily: iconFont, fill: icon === "EQ" ? catColor : undefined } });
+    it.anchor.set(0.5);
+    it.x = cx + cs / 2;
+    it.y = cy + cs / 2;
+    root.addChild(g, it);
+  });
 }
 
 // The current player's three courses, plated and centred as the focal "meal".
 function renderMeal(v: GV, top: number, mobile: boolean, maxRightX = W, showOpp = !mobile) {
   const me = v.players[v.current];
   const headerH = mobile ? 0 : 52;
-  const settingsH = mobile ? 0 : SET_H + 26;
+  const settingsH = mobile ? 0 : 36;
+  if (!mobile) renderChipPalette(v, 20, top + headerH, W - 40);
   const handH = mobile ? 0 : HAND_H + 28;
   const oppH = mobile ? 0 : Math.max(110, H * 0.2);
   const mealTop = top + headerH + settingsH + 8;
@@ -592,17 +601,18 @@ function renderMeal(v: GV, top: number, mobile: boolean, maxRightX = W, showOpp 
   const startX = 20 + (areaW - totalW) / 2;
   const py = mealTop + (mealH - plateH) / 2;
   COURSES.forEach((course, i) => {
+    const dish = me.dishes.find((d) => d.course === course);
     const px = startX + i * (plateW + gap);
     const buildable = v.canBuildCourses.includes(course);
     const plate = drawPlate(px, py, plateW, plateH, course, buildable ? () => {
+      startBuild(state!, course);
       selectedCourse = course;
       buildStep = "compose";
       buildMode = true;
       activeTab = "build";
       showToast(`Building ${course} dish`);
-    } : undefined, v.settings);
+    } : undefined, dish ? dish.chip : null);
     root.addChild(plate);
-    const dish = me.dishes.find((d) => d.course === course);
     const cw = Math.max(26, Math.min(DISH_W, (plateW * 0.66) / Math.max(1, dish ? dish.cards.length : 1)));
     plateDishCards(plate, dish as any, cw);
   });
@@ -634,9 +644,9 @@ function renderOpponents(v: GV, top: number, height: number) {
     const sx = cx + (colW - totalW) / 2;
     const py = top + 16 + (mh - pH) / 2;
     COURSES.forEach((course, ci) => {
-      const plate = drawPlate(sx + ci * (pW + g), py, pW, pH, course.slice(0, 3).toUpperCase(), undefined, v.settings);
-      root.addChild(plate);
       const dish = p.dishes.find((d) => d.course === course);
+      const plate = drawPlate(sx + ci * (pW + g), py, pW, pH, course.slice(0, 3).toUpperCase(), undefined, dish ? dish.chip : null);
+      root.addChild(plate);
       const cw = Math.max(14, Math.min(30, (pW * 0.6) / Math.max(1, dish ? dish.cards.length : 1)));
       plateDishCards(plate, dish as any, cw);
     });
@@ -727,9 +737,9 @@ function renderGame() {
   }
 
   renderHeader(v);
-  renderSettings();
   if (buildMode) {
     // Build mode = a centered "dish in the making", not a corner panel.
+    renderChipPalette(v, 20, 50, W - 40);
     renderBuildArea(v, 20, 196, W - 40, H - 196 - (HAND_H + 30), false);
     renderHand(v, H - HAND_H - 26, HAND_H);
   } else {
@@ -811,7 +821,7 @@ function renderBuildArea(v: GV, x: number, y: number, w: number, h: number, mobi
     const dishH = Math.max(90, Math.min(220, h - 184));
     const dishW = Math.min(380, w * 0.6);
     const dishX = x + (w - dishW) / 2;
-    const plate = drawPlate(dishX, dishTop, dishW, dishH, selectedCourse ?? "Your dish", undefined, v.settings);
+    const plate = drawPlate(dishX, dishTop, dishW, dishH, selectedCourse ?? "Your dish", undefined, state!.pendingChip);
     root.addChild(plate);
     const cw = Math.max(22, Math.min(DISH_W, (dishW * 0.6) / Math.max(1, dishCards.length)));
     plateDishCards(plate, dishCards.length ? { cards: dishCards } : undefined, cw);

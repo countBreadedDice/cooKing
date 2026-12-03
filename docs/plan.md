@@ -5,24 +5,33 @@
 > loop. The 400-card deck and the engine's purity (no renderer imports, seeded
 > RNG, JSON state, per-player views) carry over. Stack is now **TypeScript +
 > PixiJS + Vite** (see `docs/milestones.md`).
+>
+> **v2.1 (chip theme):** the 3 Settings cards were replaced by a separate pool of
+> **theme chips** (see §2, §5, §8). Mechanics below reflect that.
 
 ## 1. The one-paragraph version
 
-You and 1–7 friends are chefs cooking for the Hermit King. At the start, **3
-Settings cards** set the meal's theme. Then, over **4 rounds**, each player on
-their turn **drafts** (scrap 1 card, draw 2) and — from round 2 on — **builds a
-dish**: pick **3+ cards** from your hand, announce them for a course
-(appetizer / main / dessert), and slide **one card face-down** underneath as a
-**secret component**. At the end the King scores every dish: points for the
-cards, bonuses if they match the Settings, and a **−5 bite** if your secret card
-turns out to "belong" to that dish.
+You and 1–7 friends are chefs cooking for the Hermit King. Set apart from the
+deck is a pool of **30 theme chips** — each names one exact ingredient and that
+ingredient's category. When you start building a course, the plate is dealt a
+**chip** that becomes that dish's theme (shown on the plate so you can cook
+toward it). Then, over **4 rounds**, each player on their turn **drafts** (scrap
+1 card, draw 2) and — from round 2 on — **builds a dish**: pick **3+ cards** from
+your hand, announce them for a course (appetizer / main / dessert), and slide
+**one card face-down** underneath as a **secret component**. At the end the King
+scores every dish: points for the cards, a theme bonus if the dish matches its
+chip (**+5** for the exact ingredient, **+3** for any card of that category), and
+a **−5 bite** if your secret card turns out to "belong" to that dish.
 
 ## 2. Setup
 
 - 2–8 players (engine supports 2–8; 2–5 is the sweet spot).
 - Shuffle the 400-card deck. Deal **7 cards** to each player.
-- Draw **3 Settings cards** from the deck and reveal them face-up in the middle.
-  These define the meal's theme and are the basis for scoring bonuses.
+- Build a pool of **30 theme chips**, separate from the deck. Each chip pairs one
+  specific ingredient (a real catalog card that has a category) with that
+  ingredient's category: the **exact** match and the **category** match used for
+  scoring. The pool is generated once at game start from the catalog (seeded RNG)
+  and is **not** part of the 400-card deck.
 - Player order is fixed for the game. Round 1 is **draft-only** (setup); from
   round 2 each turn is draft **then build**.
 
@@ -33,7 +42,7 @@ On your turn, in order:
 1. **Draft** — choose **1 card from your hand to scrap** (discard it to the
    shared Row) and **draw 2** from the deck. (You net +1 card.) You must draft
    every turn.
-2. **Build** (round 2 onward) — *optional but expected*: select **3 or more
+2. **Build** (round 2 onward) — *optional but expected*: when you begin a course, the plate is dealt a **theme chip** (shown on the plate) — cook toward its exact ingredient (**+5**) or its category (**+3**). Then select **3 or more
    cards** from your hand and assign them to a **course** you have not filled
    yet. **Announce** the dish (the cards are placed face-up in that course
    zone). Then choose **one secret card**:
@@ -64,11 +73,16 @@ The game ends after **round 4**. Each dish is scored independently:
 | Source | Points |
 |---|---|
 | Each announced card in the dish | +1 (cardBase) |
-| A dish card matching a Settings card **by exact name** | +3 (settingsIndividual) |
-| A dish card matching a Settings card **by category** | +1 (settingsCategory) |
+| Dish contains its chip's **exact ingredient** | +5 (chipExact) — once per dish |
+| Dish contains any card of its chip's **category** (no exact match) | +3 (chipCategory) — once per dish |
 | Dish has **5+ cards** (a feast) | +2 (feastBonus) |
 | Secret card "used for that dish" | −5 (secretPenalty) |
 | Each card left in your hand at the end | −1 (handPenalty) |
+
+The chip bonus is evaluated **once per dish**: exact ingredient beats category
+(no stacking). Every dish is dealt its chip when its course build begins, so the
+theme is visible on the plate while you cook. Chips come from a 30-chip pool kept
+**separate from the 400-card deck**.
 
 A player's total is the sum of their dishes minus leftover-hand penalty. Highest
 total wins; the King breaks ties by fewest leftover cards, then alphabetically.
@@ -78,7 +92,8 @@ total wins; the King breaks ties by fewest leftover cards, then alphabetically.
 - **One verb set**: draft, then build. No cook/blind-cook/refill/sweep/Whim maze.
 - **The trap is yours**, not the King's: no secret retroactive bans to track.
 - **Scoring is local to each dish**; you can read a dish and know its score.
-- **Settings replace featured/Whim meta** in one visible place.
+- **Theme chips replace Settings/featured/Whim meta**: a 30-chip pool dealt per
+  dish, shown on the plate, with a clear +5 / +3 target to cook toward.
 
 ## 7. Engine invariants (unchanged from v1)
 
@@ -101,5 +116,7 @@ total wins; the King breaks ties by fewest leftover cards, then alphabetically.
   and more intuitive than the v1 Whim.
 - **4 rounds, build from round 2**: bounded game length, no stall; tunable in
   config (`rounds`, `buildFromRound`).
-- **Settings are 3 visible cards** (not per-course featured): one theme anchor,
-  easier to read.
+- **Theme chips (30, separate from the deck)**: each dish is dealt one chip when
+  its course build begins and shown on the plate; +5 for the exact ingredient, +3
+  for the chip's category, once per dish. Replaces the old 3 visible Settings
+  cards as the single theme anchor.

@@ -37,13 +37,13 @@ describe("deck", () => {
 });
 
 describe("setup", () => {
-  it("deals 7 to each of 2-8 players, draws 3 settings, leaves 400-3-7n in deck", () => {
+  it("deals 7 to each of 2-8 players, builds a 30-chip pool, leaves 400-7n in deck", () => {
     for (let n = 2; n <= 8; n++) {
       const s = newGame(Array.from({ length: n }, (_, i) => `P${i}`), catalog, rules, 1);
       expect(s.players).toHaveLength(n);
       s.players.forEach((p) => expect(p.hand).toHaveLength(7));
-      expect(s.settings).toHaveLength(3);
-      expect(s.deck.length).toBe(400 - 3 - 7 * n);
+      expect(s.chips).toHaveLength(30);
+      expect(s.deck.length).toBe(400 - 7 * n);
     }
   });
   it("rejects out-of-range player counts", () => {
@@ -134,7 +134,7 @@ describe("scoring", () => {
     const meatHand = catalog.filter((c) => c.categories.includes("meat")).slice(0, 4);
     const inst = (cid: string) => ({ instId: cid + "#x", cardId: cid });
     s.players[0].hand = meatHand.map((c) => inst(c.id));
-    s.players[0].dishes.push({ id: "d1", byPid: 0, course: "appetizer", cardIds: meatHand.slice(0, 3).map((c) => c.id), secretCardId: meatHand[3].id });
+    s.players[0].dishes.push({ id: "d1", byPid: 0, course: "appetizer", cardIds: meatHand.slice(0, 3).map((c) => c.id), secretCardId: meatHand[3].id, chip: null });
     const [a] = scoreGame(s);
     const dish = a.dishes[0];
     expect(dish.secretPenalty).toBe(-5);
@@ -145,9 +145,35 @@ describe("scoring", () => {
     const fruit = catalog.find((c) => c.categories.includes("fruit"))!;
     const inst = (cid: string) => ({ instId: cid + "#x", cardId: cid });
     s.players[0].hand = [...meat, fruit].map((c) => inst(c.id));
-    s.players[0].dishes.push({ id: "d1", byPid: 0, course: "appetizer", cardIds: meat.map((c) => c.id), secretCardId: fruit.id });
+    s.players[0].dishes.push({ id: "d1", byPid: 0, course: "appetizer", cardIds: meat.map((c) => c.id), secretCardId: fruit.id, chip: null });
     const [a] = scoreGame(s);
     expect(a.dishes[0].secretPenalty).toBe(0);
+  });
+  it("theme chip: +5 for exact ingredient, +3 for category only (no stack)", () => {
+    const meat = catalog.filter((c) => c.categories.includes("meat"));
+    const exact = meat[0];
+    const otherMeat = meat[1];
+    const fruit = catalog.find((c) => c.categories.includes("fruit"))!;
+
+    // exact match: two meat cards, chip exact = exact.id
+    const s = newGame(["A", "B"], catalog, rules, 2);
+    s.players[0].dishes.push({
+      id: "d1", byPid: 0, course: "appetizer",
+      cardIds: [exact.id, otherMeat.id], secretCardId: fruit.id,
+      chip: { ingredientId: exact.id, category: "meat" },
+    });
+    const [a] = scoreGame(s);
+    expect(a.dishes[0].subtotal).toBe(2 * 1 + 5); // 2 base + 5 exact, no +3 stack
+
+    // category only: chip exact not present, but a meat card is
+    const s2 = newGame(["A", "B"], catalog, rules, 2);
+    s2.players[0].dishes.push({
+      id: "d2", byPid: 0, course: "appetizer",
+      cardIds: [otherMeat.id], secretCardId: fruit.id,
+      chip: { ingredientId: exact.id, category: "meat" },
+    });
+    const [b] = scoreGame(s2);
+    expect(b.dishes[0].subtotal).toBe(1 + 3);
   });
 });
 
@@ -187,8 +213,9 @@ describe("full game", () => {
     for (let i = 0; i < 100; i++) {
       const s = playRandomGame(["A", "B", "C"], rules, 1000 + i);
       expect(s.phase).toBe("done");
-      // every card accounted for: hands + dishes + settings + deck + discard = 400
-      let accounted = s.settings.length;
+      // every card accounted for: hands + dishes (cards + secret) + deck + discard = 400
+      // (theme chips live outside the deck, so they are not counted here)
+      let accounted = 0;
       for (const p of s.players) {
         accounted += p.hand.length;
         for (const d of p.dishes) accounted += d.cardIds.length + 1; // +1 secret
