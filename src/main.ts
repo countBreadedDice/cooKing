@@ -5,7 +5,7 @@
  * shows a "pass the device" gate between turns, so no player sees another hand.
  * All game colors come from data/config.json (via theme.ts).
  */
-import { Application, Container, Graphics, Text, Rectangle } from "pixi.js";
+import { Application, Container, Graphics, Text } from "pixi.js";
 import {
   newGame,
   view,
@@ -70,11 +70,12 @@ function clear() {
   root.removeChildren().forEach((c) => c.destroy({ children: true }));
 }
 
-function label(x: number, y: number, text: string, size = 16, color = "#f5f5f5") {
+function label(x: number, y: number, text: string, size = 16, color = "#f5f5f5", align: "left" | "center" = "left") {
   const t = new Text({
     text,
     style: { fill: color, fontSize: size, fontFamily: FONT, fontWeight: "600" },
   });
+  if (align === "center") t.anchor.set(0.5, 0);
   t.x = x;
   t.y = y;
   return t;
@@ -383,7 +384,7 @@ function renderPassGate() {
 
 // ---- Plates: the meal sits on plates in the centre of the table ----
 
-function drawPlate(x: number, y: number, w: number, h: number, labelText: string, actionable = false) {
+function drawPlate(x: number, y: number, w: number, h: number, labelText: string, onClick?: () => void) {
   const c = new Container();
   c.x = x;
   c.y = y;
@@ -393,7 +394,7 @@ function drawPlate(x: number, y: number, w: number, h: number, labelText: string
   // outer drop shadow
   const shadow = new Graphics();
   shadow.roundRect(so * 0.5, so, w, h, r).fill({ color: 0x000000, alpha: 0.4 });
-  // plate body (white china)
+  // plate body (white china) — also the click target when actionable
   const body = new Graphics();
   body.roundRect(0, 0, w, h, r).fill(0xf7f4ee).stroke({ width: 2, color: 0xbfb9ab });
   // bevel: top highlight + bottom shadow
@@ -412,8 +413,8 @@ function drawPlate(x: number, y: number, w: number, h: number, labelText: string
   t.y = h * 0.13;
   c.addChild(shadow, body, bevel, well, t);
 
-  // actionable affordance: gold outline + "tap to build" hint
-  if (actionable) {
+  if (onClick) {
+    // gold affordance + hint, and wire the click to the filled body (reliable)
     const hl = new Graphics();
     hl.roundRect(1, 1, w - 2, h - 2, r).stroke({ width: 2, color: 0xf7dc6f, alpha: 0.9 });
     const hint = new Text({ text: "tap to build", style: { fill: "#caa83a", fontSize: Math.max(9, h * 0.07), fontFamily: FONT, fontStyle: "italic" } });
@@ -421,6 +422,9 @@ function drawPlate(x: number, y: number, w: number, h: number, labelText: string
     hint.x = w / 2;
     hint.y = h * 0.93;
     c.addChild(hl, hint);
+    body.eventMode = "static";
+    body.cursor = "pointer";
+    body.on("pointertap", onClick);
   }
 
   (c as any).well = { x: x + w / 2, y: y + h * 0.56 };
@@ -481,19 +485,13 @@ function renderMeal(v: GV, top: number, mobile: boolean, maxRightX = W, showOpp 
   COURSES.forEach((course, i) => {
     const px = startX + i * (plateW + gap);
     const buildable = v.canBuildCourses.includes(course);
-    const plate = drawPlate(px, py, plateW, plateH, course, buildable);
+    const plate = drawPlate(px, py, plateW, plateH, course, buildable ? () => {
+      selectedCourse = course;
+      buildMode = true;
+      activeTab = "build";
+      render();
+    } : undefined);
     root.addChild(plate);
-    if (buildable) {
-      plate.eventMode = "static";
-      plate.cursor = "pointer";
-      plate.hitArea = new Rectangle(0, 0, plateW, plateH);
-      plate.on("pointertap", () => {
-        selectedCourse = course;
-        buildMode = true;
-        activeTab = "build";
-        render();
-      });
-    }
     const dish = me.dishes.find((d) => d.course === course);
     const cw = Math.max(26, Math.min(DISH_W, (plateW * 0.66) / Math.max(1, dish ? dish.cards.length : 1)));
     plateDishCards(plate, dish as any, cw);
@@ -606,11 +604,13 @@ function renderGame() {
 
   renderHeader(v);
   renderSettings();
-  renderMeal(v, 0, false, buildMode ? W - 384 : W, !buildMode);
-  renderHand(v, H - HAND_H - 26, HAND_H);
   if (buildMode) {
-    renderBuildArea(v, W - 372, 60, 352, H - 120, false);
+    // Build mode = a centered "dish in the making", not a corner panel.
+    renderBuildArea(v, 20, 196, W - 40, H - 196 - (HAND_H + 30), false);
+    renderHand(v, H - HAND_H - 26, HAND_H);
   } else {
+    renderMeal(v, 0, false, W, true);
+    renderHand(v, H - HAND_H - 26, HAND_H);
     renderPhase(v);
   }
 }
@@ -642,62 +642,65 @@ function onHandClick(instId: string) {
 function renderBuildArea(v: GV, x: number, y: number, w: number, h: number, mobile: boolean) {
   const s = state!;
   const min = s.rules.minDishCards;
-  let yy = y + 6;
-  root.addChild(label(x, yy, `Pick a course (${min}+ cards) and a secret, then announce.`, 14, "#f7dc6f"));
-  yy += 26;
+  root.addChild(label(x + w / 2, y + 4, `Pick a course (${min}+ cards) and a secret, then announce.`, 14, "#f7dc6f", "center"));
+
+  // course buttons (centered row above the plate)
   const btnW = Math.min(150, (w - 24) / 3);
+  const courseRowW = btnW * 3 + 12;
+  const courseX0 = x + (w - courseRowW) / 2;
   COURSES.forEach((course, i) => {
     const buildable = v.canBuildCourses.includes(course);
     root.addChild(
-      button(x + i * (btnW + 6), yy, btnW, 40, course, () => { selectedCourse = course; render(); }, {
+      button(courseX0 + i * (btnW + 6), y + 26, btnW, 40, course, () => { selectedCourse = course; render(); }, {
         fill: selectedCourse === course ? "#b87333" : "#2e7d52",
         enabled: buildable,
       }),
     );
   });
-  yy += 50;
-  const halfW = Math.min(230, w);
+
+  // the dish in the making — a big plate in the CENTRE of the screen
+  const dishTop = y + 66;
+  const dishH = Math.max(90, Math.min(220, h - 184));
+  const dishW = Math.min(380, w * 0.6);
+  const dishX = x + (w - dishW) / 2;
+  const dishCards = v.hand.filter((c) => selectedDish.has(c.instId)).map((c) => ({ id: c.id }));
+  const plate = drawPlate(dishX, dishTop, dishW, dishH, selectedCourse ?? "Your dish");
+  root.addChild(plate);
+  const cw = Math.max(22, Math.min(DISH_W, (dishW * 0.6) / Math.max(1, dishCards.length)));
+  plateDishCards(plate, dishCards.length ? { cards: dishCards } : undefined, cw);
+
+  // controls BELOW the plate (no overlap): secret toggles, label, announce, cancel
+  const cY = dishTop + dishH + 10;
+  const halfW = Math.min(220, (w - 24) / 2);
+  const secX0 = x + (w - (halfW * 2 + 8)) / 2;
   root.addChild(
-    button(x, yy, halfW, 40, secretFromDeck ? "Secret: BLIND from deck ✓" : "Secret: blind from deck", () => {
+    button(secX0, cY, halfW, 40, secretFromDeck ? "Secret: BLIND from deck ✓" : "Secret: blind from deck", () => {
       secretFromDeck = !secretFromDeck;
       if (secretFromDeck) secretInstId = null;
       render();
     }, { fill: "#5a4a2a" }),
   );
   root.addChild(
-    button(x + halfW + 8, yy, halfW, 40, pickingSecret ? "Tap a hand card…" : "Secret: from hand", () => {
+    button(secX0 + halfW + 8, cY, halfW, 40, pickingSecret ? "Tap a hand card…" : "Secret: from hand", () => {
       pickingSecret = !pickingSecret;
       secretFromDeck = false;
       render();
     }, { fill: "#5a2a4a" }),
   );
-  yy += 50;
   const secretLabel = secretFromDeck
     ? "Secret = blind draw from deck"
     : secretInstId
       ? `Secret = ${v.hand.find((c) => c.instId === secretInstId)?.name ?? "?"}`
       : "Secret = (not chosen)";
-  root.addChild(label(x, yy, secretLabel, 13, "#cfcfcf"));
-  yy += 22;
-  const ready = Boolean(selectedDish.size >= min && selectedCourse && (secretFromDeck || secretInstId));
-  root.addChild(
-    button(x, yy, halfW, 46, "Announce dish!", () => announceDish(), { fill: "#b87333", enabled: ready }),
-  );
-  root.addChild(label(x + halfW + 8, yy + 16, `Selected: ${selectedDish.size} cards`, 13, "#cfcfcf"));
-  root.addChild(button(x + halfW + 8, yy, 120, 40, "Cancel", () => { freshUI(); render(); }, { fill: "#7a3b3b" }));
+  root.addChild(label(x + w / 2, cY + 48, secretLabel, 13, "#cfcfcf", "center"));
 
-  // live preview of the dish being plated
-  const dishCards = v.hand.filter((c) => selectedDish.has(c.instId)).map((c) => ({ id: c.id }));
-  const plateW = Math.min(220, w * 0.55);
-  const plateH = Math.max(120, Math.min(200, h - (yy - y) - 30));
-  if (plateW > 120 && (!mobile || true)) {
-    const px = x + w - plateW - 6;
-    const py = y + 6;
-    const plate = drawPlate(px, py, plateW, plateH, selectedCourse ?? "Your dish");
-    root.addChild(plate);
-    const cw = Math.max(22, Math.min(DISH_W, (plateW * 0.66) / Math.max(1, dishCards.length)));
-    plateDishCards(plate, dishCards.length ? { cards: dishCards } : undefined, cw);
-  }
+  const ready = Boolean(selectedDish.size >= min && selectedCourse && (secretFromDeck || secretInstId));
+  const btnRowW = 300;
+  const btnX0 = x + (w - btnRowW) / 2;
+  root.addChild(
+    button(btnX0, cY + 66, 170, 46, "Announce dish!", () => announceDish(), { fill: "#b87333", enabled: ready }),
+  );
+  root.addChild(button(btnX0 + 180, cY + 70, 120, 40, "Cancel", () => { freshUI(); render(); }, { fill: "#7a3b3b" }));
 }
 
 function announceDish() {
