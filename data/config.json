@@ -1,7 +1,7 @@
 {
   "version": "2.0",
   "rules": {
-    "rounds": 4,
+    "rounds": 10,
     "buildFromRound": 2,
     "handSize": 7,
     "draftScrap": 1,

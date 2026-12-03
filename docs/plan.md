@@ -16,7 +16,7 @@ deck is a pool of **30 theme chips** — each names one exact ingredient and tha
 ingredient's category. At the start, **3 chips are drawn from the pool as the
 meal's main themes — one per course** (appetizer / main / dessert); each is
 shown **under its plate**. When you start building a course, the plate already
-shows that course's theme chip so you can cook toward it. Then, over **4 rounds**,
+shows that course's theme chip so you can cook toward it. Then, over **10 rounds**,
 each player on their turn **drafts** (scrap 1 card, draw 2) and — from round 2 on
 — **builds a dish**: pick **3+ cards** from your hand, announce them for a
 course, and slide **one card face-down** underneath as a **secret component**.
@@ -58,7 +58,7 @@ On your turn, in order:
    and place it **face-down** under the dish. It is hidden until scoring.
 3. Pass the device to the next player.
 
-You may build at most **one dish per turn**. Over the 4 rounds a player normally
+You may build at most **one dish per turn**. Over the 10 rounds a player normally
 builds three dishes — one appetizer, one main, one dessert.
 
 ## 4. The secret card (the only "trap")
@@ -122,7 +122,7 @@ total wins; the King breaks ties by fewest leftover cards, then alphabetically.
   keeps all three courses feedable and adds a light "improve your hand" beat.
 - **Secret = self-risk (−5 if used)**, not a King ban: chosen by owner — simpler
   and more intuitive than the v1 Whim.
-- **4 rounds, build from round 2**: bounded game length, no stall; tunable in
+- **10 rounds, build from round 2**: bounded game length, no stall; tunable in
   config (`rounds`, `buildFromRound`).
 - **Theme chips (30, separate from the deck)**: a 30-chip pool is generated at
   setup; **3 are drawn as the meal's main themes — one per course** (appetizer /
