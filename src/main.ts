@@ -56,6 +56,9 @@ let secretInstId: string | null = null;
 // proposed — choose its secret. This keeps the "what is the secret?" question
 // from competing with the dish assembly.
 let buildStep: "compose" | "secret" = "compose";
+// Surfaced when an announce fails, so a thrown engine error isn't silently lost
+// inside the button's click handler.
+let buildError: string | null = null;
 
 function hex(s: string): number {
   return parseInt(s.replace("#", ""), 16);
@@ -69,6 +72,7 @@ function freshUI() {
   secretFromDeck = false;
   secretInstId = null;
   buildStep = "compose";
+  buildError = null;
 }
 
 function clear() {
@@ -610,7 +614,12 @@ function renderGame() {
     } else if (activeTab === "table") {
       renderOpponents(v, top + 16, H - top - 30);
     } else {
-      renderBuildArea(v, 8, top, W - 16, H - top - 12, true);
+      // Build tab: keep the hand visible below the build controls so cards can be
+      // added to the dish and a "from hand" secret can be picked.
+      const handH = Math.min(HAND_H, Math.round(Math.min(HAND_W, (W - 40) / Math.max(1, v.hand.length)) * 1.4));
+      const areaH = H - top - (handH + 40);
+      renderBuildArea(v, 8, top, W - 16, areaH, true);
+      renderHand(v, top + areaH + 6, handH);
     }
     return;
   }
@@ -637,13 +646,18 @@ function onHandClick(instId: string) {
     return;
   }
   if (s.action === "drafted" && buildMode) {
+    buildError = null;
     if (buildStep === "secret") {
       // In the secret step a hand tap only ever sets the secret (if picking one).
       if (pickingSecret) {
+        if (selectedDish.has(instId)) {
+          buildError = "That card is already in the dish — pick a different card as the secret.";
+          render();
+          return;
+        }
         secretInstId = instId;
         secretFromDeck = false;
         pickingSecret = false;
-        selectedDish.delete(instId); // a card can't be both dish and secret
         render();
       }
       return;
@@ -703,6 +717,7 @@ function renderBuildArea(v: GV, x: number, y: number, w: number, h: number, mobi
     const bx = x + (w - rowW) / 2;
     root.addChild(
       button(bx, cY + 66, 170, 46, "Propose dish", () => {
+        buildError = null;
         secretFromDeck = false;
         secretInstId = null;
         pickingSecret = false;
@@ -733,6 +748,7 @@ function renderBuildArea(v: GV, x: number, y: number, w: number, h: number, mobi
   const secX0 = x + (w - (halfW * 2 + 8)) / 2;
   root.addChild(
     button(secX0, cY, halfW, 40, secretFromDeck ? "Secret: BLIND from deck ✓" : "Secret: blind from deck", () => {
+      buildError = null;
       secretFromDeck = !secretFromDeck;
       if (secretFromDeck) secretInstId = null;
       render();
@@ -740,6 +756,7 @@ function renderBuildArea(v: GV, x: number, y: number, w: number, h: number, mobi
   );
   root.addChild(
     button(secX0 + halfW + 8, cY, halfW, 40, pickingSecret ? "Tap a hand card…" : "Secret: from hand", () => {
+      buildError = null;
       pickingSecret = !pickingSecret;
       secretFromDeck = false;
       render();
@@ -759,17 +776,27 @@ function renderBuildArea(v: GV, x: number, y: number, w: number, h: number, mobi
     button(bx, cY + 66, 170, 46, "Announce dish!", () => announceDish(), { fill: "#b87333", enabled: ready }),
   );
   root.addChild(button(bx + 200, cY + 70, 120, 40, "Back", () => { buildStep = "compose"; render(); }, { fill: "#2e4a6b" }));
+  if (buildError) {
+    root.addChild(label(x + w / 2, cY + 122, `⚠ ${buildError}`, 13, "#ff8a80", "center"));
+  }
 }
 
 function announceDish() {
   const s = state!;
   if (!selectedCourse) return;
-  applyBuild(s, {
-    course: selectedCourse,
-    cardInstIds: [...selectedDish],
-    secretSource: secretFromDeck ? "deck" : "hand",
-    secretInstId: secretFromDeck ? undefined : secretInstId ?? undefined,
-  });
+  try {
+    applyBuild(s, {
+      course: selectedCourse,
+      cardInstIds: [...selectedDish],
+      secretSource: secretFromDeck ? "deck" : "hand",
+      secretInstId: secretFromDeck ? undefined : secretInstId ?? undefined,
+    });
+  } catch (e) {
+    buildError = (e as Error).message || "Could not announce the dish.";
+    render();
+    return;
+  }
+  buildError = null;
   freshUI();
   render();
 }
