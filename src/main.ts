@@ -840,6 +840,11 @@ function renderPhase(v: GV) {
   const rx = Math.max(20, W - 360);
   if (v.action === "none") {
     root.addChild(label(rx, 56, "1) DRAFT — tap a hand card to SCRAP (then draw 2).", 14, "#f7dc6f"));
+    // If this seat literally cannot draft (empty hand, deck exhausted) the engine lets
+    // it pass instead of soft-locking — offer that as a button here.
+    if (!canDraft(state!)) {
+      root.addChild(button(rx, 78, 150, 40, "End turn (pass)", () => endTurnNow()));
+    }
   } else if (v.action === "drafted") {
     const canAny = v.canBuildCourses.length > 0;
     root.addChild(label(rx, 56, canAny ? "2) BUILD a dish, or end your turn." : "Draft done — end your turn.", 14, "#f7dc6f"));
@@ -1105,6 +1110,8 @@ function drawServeToast() {
 }
 
 function endTurnNow() {
+  const s = state!;
+  endTurn(s);
   beginTurn();
 }
 
