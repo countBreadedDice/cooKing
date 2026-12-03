@@ -25,6 +25,11 @@ import { COLORS, contrast, categoryIcon } from "./theme";
 const W = 960;
 const H = 640;
 
+// App typeface (Black Chancery, self-hosted in public/fonts). Emoji icons need an
+// emoji-capable family so they render regardless of the display font.
+const FONT = `"Black Chancery", "Times New Roman", serif`;
+const EMOJI_FONT = `"Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", system-ui`;
+
 let app: Application;
 let root: Container;
 let state: GameState | null = null;
@@ -63,7 +68,7 @@ function clear() {
 function label(x: number, y: number, text: string, size = 16, color = "#f5f5f5") {
   const t = new Text({
     text,
-    style: { fill: color, fontSize: size, fontFamily: "system-ui", fontWeight: "600" },
+    style: { fill: color, fontSize: size, fontFamily: FONT, fontWeight: "600" },
   });
   t.x = x;
   t.y = y;
@@ -87,7 +92,7 @@ function button(
   g.y = y;
   const t = new Text({
     text,
-    style: { fill: enabled ? "#f5f5f5" : "#999", fontSize: 15, fontFamily: "system-ui", fontWeight: "700" },
+    style: { fill: enabled ? "#f5f5f5" : "#999", fontSize: 15, fontFamily: FONT, fontWeight: "700" },
   });
   t.anchor.set(0.5);
   t.x = x + w / 2;
@@ -241,7 +246,7 @@ function drawBackFace(x: number, y: number, w: number, h: number, onClick?: () =
     .stroke({ width: 1.5, color: 0x00ccff, alpha: 0.6 });
   const t = new Text({
     text: "cooKING",
-    style: { fill: "#7fe9ff", fontSize: Math.max(10, h * 0.18), fontFamily: "system-ui", fontStyle: "italic", fontWeight: "700" },
+    style: { fill: "#7fe9ff", fontSize: Math.max(10, h * 0.18), fontFamily: FONT, fontStyle: "italic", fontWeight: "700" },
   });
   t.anchor.set(0.5);
   t.x = w / 2;
@@ -275,10 +280,10 @@ function drawCardFace(
 
   // corner index (top-left): suit initial + short name — like a real card rank
   const shortName = card.name.split(" ")[0];
-  const suit = new Text({ text: catInitial, style: { fill: catColor, fontSize: Math.max(12, Math.min(20, h * 0.34)), fontFamily: "system-ui", fontWeight: "800" } });
+  const suit = new Text({ text: catInitial, style: { fill: catColor, fontSize: Math.max(12, Math.min(20, h * 0.34)), fontFamily: FONT, fontWeight: "800" } });
   suit.x = 7;
   suit.y = 5;
-  const nm = new Text({ text: shortName, style: { fill: "#cfd2da", fontSize: Math.max(8, Math.min(11, h * 0.16)), fontFamily: "system-ui", fontWeight: "700" } });
+  const nm = new Text({ text: shortName, style: { fill: "#cfd2da", fontSize: Math.max(8, Math.min(11, h * 0.16)), fontFamily: FONT, fontWeight: "700" } });
   nm.x = 7;
   nm.y = 5 + suit.height + 1;
   content.addChild(suit, nm);
@@ -289,7 +294,7 @@ function drawCardFace(
     const py = h * 0.4;
     const ring = new Graphics();
     ring.circle(w / 2, py, iconSize * 0.62).stroke({ width: 1.5, color: catColorNum, alpha: 0.5 });
-    const icon = new Text({ text: categoryIcon(cat), style: { fontSize: iconSize, fontFamily: "system-ui" } });
+    const icon = new Text({ text: categoryIcon(cat), style: { fontSize: iconSize, fontFamily: EMOJI_FONT } });
     icon.anchor.set(0.5);
     icon.x = w / 2;
     icon.y = py;
@@ -300,7 +305,7 @@ function drawCardFace(
   const nameFs = Math.max(9, Math.min(14, w * 0.13, h * 0.22));
   const name = new Text({
     text: card.name,
-    style: { fill: "#eef0f4", fontSize: nameFs, fontFamily: "system-ui", fontWeight: "700", wordWrap: true, wordWrapWidth: w - 10, align: "center" },
+    style: { fill: "#eef0f4", fontSize: nameFs, fontFamily: FONT, fontWeight: "700", wordWrap: true, wordWrapWidth: w - 10, align: "center" },
   });
   name.anchor.set(0.5, 1);
   name.x = w / 2;
@@ -582,6 +587,19 @@ function render() {
   return renderGame();
 }
 
+// Ensure the self-hosted font is ready before the first text is drawn, so PixiJS
+// measures/rasterizes with Black Chancery rather than the fallback.
+async function loadFonts() {
+  try {
+    if (typeof document !== "undefined" && (document as any).fonts?.load) {
+      await (document as any).fonts.load('20px "Black Chancery"');
+      await (document as any).fonts.ready;
+    }
+  } catch {
+    /* fall back to serif */
+  }
+}
+
 async function boot() {
   app = new Application();
   await app.init({ width: W, height: H, background: hex(COLORS.special.table_felt), antialias: true });
@@ -593,6 +611,7 @@ async function boot() {
     const t = performance.now();
     for (const a of cards) animateCard(a, t);
   });
+  await loadFonts();
   render();
 }
 

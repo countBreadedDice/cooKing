@@ -53,6 +53,14 @@ tests/          engine.test.ts (vitest: deck, draft, build, scoring, privacy, si
 legacy/         Python v1 implementation (archived, reference only)
 ```
 
+## Assets & credits
+
+- **Typeface:** [Black Chancery](https://www.1001fonts.com/blackchancery-font.html)
+  (free for commercial use, based on a public-domain bitmap font), self-hosted in
+  `public/fonts/BlackChancery.ttf` and applied via `@font-face` in `index.html`.
+- Card category icons are emoji (no assets required); the mapping lives in
+  `CATEGORY_ICON` in `src/theme.ts` for easy swapping to real art.
+
 ## License
 
 MIT — see `LICENSE`.
